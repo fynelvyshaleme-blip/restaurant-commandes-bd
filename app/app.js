@@ -12,17 +12,18 @@
   };
   // Écrans de chaque rôle ; le premier est l'écran d'accueil
   const ROLES = {
-    GERANT: ['service', 'nouvelle', 'historique', 'clients', 'carte', 'ventes', 'equipe'],
-    SERVEUR: ['salle', 'nouvelle'],
-    CAISSIER: ['caisse', 'nouvelle', 'clients', 'historique'],
+    GERANT: ['bilan', 'carte', 'equipe'],
+    SERVEUR: ['commandes', 'nouvelle', 'historique'],
+    CAISSIER: ['caisse'],
     CUISINIER: ['cuisine', 'stock'],
     LIVREUR: ['livraisons'],
   };
   const MODES = ['ESPECES', 'CARTE', 'MOBILE_MONEY'];
-  const VIDE = { type: 'SUR_PLACE', numtable: '', prevue: '', client: '', adresse: '', frais: '1000', paiement: '', lignes: {} };
+  const VIDE = { type: 'SUR_PLACE', numtable: '', prevue: '', client: '', adresse: '', frais: '1000', lignes: {} };
 
   let D = null;                                  // données du compte connecté, ou null
   let brouillon = lireBrouillon();               // commande en cours de saisie
+  let jour = null;                               // journée choisie par le gérant
   let filtre = '';                               // recherche dans l'historique
   const suis = (role) => D.compte.role === role;
 
@@ -102,7 +103,7 @@
   // Prépare l'interface du rôle connecté
   function ouvrir() {
     brouillon = { ...lireBrouillon() };
-    if (suis('SERVEUR')) brouillon.type = 'SUR_PLACE';
+    jour = null;
     filtre = '';
     $('#moi').innerHTML = `<span><b>${h(D.compte.nom)}</b> ${NOMS[D.compte.role]}</span><button id="mon-motdepasse">Mot de passe</button><button id="quitter">Se déconnecter</button>`;
     $('#ecrans').innerHTML = ROLES[D.compte.role].map((n) => `<a href="#${n}">${ECRANS[n][0]}</a>`).join('');
@@ -143,53 +144,33 @@
   }
   const prevue = (c) => c.prevue && 'Prévue le ' + date(c.prevue);
   const adresseDe = (c) => { const a = c.adresse && trouver('adresses', c.adresse); return a ? `${h(a.rue)}, ${h(a.quartier)}, ${h(a.ville)}` : ''; };
-  const livreurDe = (c) => c.type === 'LIVRAISON' && 'Livreur : ' + (c.livreur ? h(trouver('livreurs', c.livreur).nom) : 'à désigner');
-  const boutonLivreur = (c) => (c.type === 'LIVRAISON' && c.etat !== 'EN_LIVRAISON' ? bouton('livreur', c.num, c.livreur ? 'Changer de livreur' : 'Choisir le livreur') : '');
+  const livreurDe = (c) => 'Livreur : ' + (c.livreur ? h(trouver('livreurs', c.livreur).nom) : 'à désigner');
 
-  // Gérant : toutes les commandes, rangées par état
-  function vueService() {
-    const dessin = (c) => ticket(c, [h(nomClient(c.client)), prevue(c), adresseDe(c), livreurDe(c)], {
-      ENREGISTREE: bouton('EN_PREPARATION', c.num, 'Commencer la préparation', true),
-      EN_PREPARATION: bouton('PRETE', c.num, 'Marquer comme prête', true),
-      PRETE: c.type === 'LIVRAISON' ? bouton('EN_LIVRAISON', c.num, 'Départ en livraison', true) : bouton('TERMINEE', c.num, 'Remettre au client', true),
-      EN_LIVRAISON: bouton('TERMINEE', c.num, 'Marquer comme livrée', true),
-    }[c.etat] + (c.paiement ? '' : bouton('payer', c.num, 'Encaisser')) + boutonLivreur(c) + (annulable(c) ? bouton('ANNULEE', c.num, 'Annuler') : ''));
-    colonnes('Toutes les commandes en cours, rangées par étape.',
-      [['ENREGISTREE', 'Enregistrées'], ['EN_PREPARATION', 'En préparation'], ['PRETE', 'Prêtes'], ['EN_LIVRAISON', 'En livraison']]
-        .map(([etat, titre]) => [titre, enCours().filter((c) => c.etat === etat), dessin]));
-  }
-
-  // Serveur : les tables, sans les autres types de commandes
-  function vueSalle() {
-    const tables = enCours();
-    colonnes('Servez les plats prêts. Le client paie à la caisse, puis vous libérez la table.', [
-      ['En cuisine', tables.filter((c) => c.etat !== 'PRETE'), (c) => ticket(c, [NOMS[c.etat]], annulable(c) ? bouton('ANNULEE', c.num, 'Annuler') : '')],
-      ['À servir', tables.filter((c) => c.etat === 'PRETE' && !c.paiement), (c) => ticket(c, ['Le client doit passer à la caisse.'], '')],
-      ['Payées', tables.filter((c) => c.etat === 'PRETE' && c.paiement), (c) => ticket(c, [], bouton('TERMINEE', c.num, 'Libérer la table', true))],
+  // Serveur : toutes les commandes en cours, de la cuisine au client
+  function vueCommandes() {
+    const autres = enCours().filter((c) => c.type !== 'LIVRAISON');
+    const client = (c) => (c.client || !c.numtable ? h(nomClient(c.client)) : '');
+    const annuler = (c) => (annulable(c) ? bouton('ANNULEE', c.num, 'Annuler') : '');
+    colonnes('Apportez les plats prêts. Quand la caisse a encaissé, terminez la commande.', [
+      ['En cuisine', autres.filter((c) => c.etat !== 'PRETE'), (c) => ticket(c, [client(c), NOMS[c.etat], prevue(c)], annuler(c))],
+      ['Prêtes', autres.filter((c) => c.etat === 'PRETE'), (c) => ticket(c,
+        [client(c), !c.paiement && (c.numtable ? 'À servir. Le client paie ensuite à la caisse.' : 'Le client doit d\'abord payer à la caisse.')],
+        c.paiement ? bouton('TERMINEE', c.num, c.numtable ? 'Libérer la table' : 'Remettre au client', true) : '')],
+      ['Livraisons', enCours().filter((c) => c.type === 'LIVRAISON'), (c) => ticket(c, [client(c), NOMS[c.etat], livreurDe(c)],
+        (c.etat === 'EN_LIVRAISON' ? '' : bouton('livreur', c.num, c.livreur ? 'Changer de livreur' : 'Choisir le livreur', !c.livreur)) + annuler(c))],
     ]);
   }
 
-  // Caissier : une commande n'apparaît que dans une colonne
+  // Caissier : encaisser, et rien d'autre. Les commandes prêtes viennent en premier.
   function vueCaisse() {
-    const dessin = (principal) => (c) => ticket(c, [h(nomClient(c.client)), NOMS[c.etat], prevue(c), livreurDe(c)],
-      principal(c) + (annulable(c) ? bouton('ANNULEE', c.num, 'Annuler') : ''));
-    const range = { payer: [], livreur: [], remettre: [], suivre: [] };
-    for (const c of enCours()) {
-      const livraison = c.type === 'LIVRAISON';
-      range[!c.paiement ? 'payer' : livraison && !c.livreur ? 'livreur' : !livraison && c.type !== 'SUR_PLACE' && c.etat === 'PRETE' ? 'remettre' : 'suivre'].push(c);
-    }
-    colonnes('Encaissez, choisissez un livreur, puis remettez les commandes prêtes.', [
-      ['À encaisser', range.payer, dessin((c) => bouton('payer', c.num, 'Encaisser', true) + boutonLivreur(c))],
-      ['Livreur à choisir', range.livreur, dessin((c) => bouton('livreur', c.num, 'Choisir le livreur', true))],
-      ['À remettre', range.remettre, dessin((c) => bouton('TERMINEE', c.num, 'Remettre au client', true))],
-      ['Autres en cours', range.suivre, dessin(boutonLivreur)],
-    ]);
+    const liste = [...D.commandes].sort((x, y) => (y.etat === 'PRETE') - (x.etat === 'PRETE') || x.num - y.num);
+    $('#vue').innerHTML = `<h2>À encaisser</h2>${liste.length ? `<div class="caisse">${liste.map((c) => ticket(c, [h(nomClient(c.client))], bouton('payer', c.num, 'Encaisser', true))).join('')}</div>` : '<p class="aide">Toutes les commandes sont payées.</p>'}`;
   }
 
   // Cuisinier : ce qu'il faut préparer, sans prix ni client
   function vueCuisine() {
     const liste = (etat) => enCours().filter((c) => c.etat === etat);
-    colonnes('Commencez une commande, puis signalez qu\'elle est prête. Le stock baisse au début de la préparation.', [
+    colonnes('Commencez une commande, puis signalez qu\'elle est prête.', [
       ['À préparer', liste('ENREGISTREE'), (c) => ticket(c, ['Commandée le ' + date(c.date), prevue(c)], bouton('EN_PREPARATION', c.num, 'Commencer', true), false)],
       ['En préparation', liste('EN_PREPARATION'), (c) => ticket(c, [prevue(c)], bouton('PRETE', c.num, 'C\'est prêt', true), false)],
     ]);
@@ -231,8 +212,6 @@
   function vueNouvelle() {
     const b = brouillon;
     const categories = ['ENTREE', 'PLAT', 'ACCOMPAGNEMENT', 'DESSERT', 'BOISSON'];
-    const serveur = suis('SERVEUR'); // il ne prend que les commandes des tables, sans encaisser
-    const types = serveur ? ['SUR_PLACE'] : ['SUR_PLACE', 'A_EMPORTER', 'A_L_AVANCE', 'LIVRAISON'];
     const oblige = b.type === 'LIVRAISON' || b.type === 'A_L_AVANCE';
     if (b.client && !trouver('clients', b.client)) b.client = '';
     const adresses = D.adresses.filter((a) => a.client === Number(b.client));
@@ -243,17 +222,16 @@
       return liste.length ? `<h3>${NOMS[k]}</h3><div class="carte">${liste.map((a) => `<button class="plat" data-plus="${a.num}"${a.portions < 1 ? ' disabled' : ''}><b>${h(a.nom)}</b><span>${francs(a.prix)}</span><small>${a.portions < 1 ? 'Épuisé' : a.portions + (a.portions > 1 ? ' portions possibles' : ' portion possible')}</small></button>`).join('')}</div>` : '';
     }).join('')}</div>
     <form class="note-commande" id="commande"><h2>Commande</h2>
-      ${serveur ? '' : `<fieldset class="choix"><legend>Type</legend>${types.map((t) => `<label><input type="radio" name="type" value="${t}"${t === b.type ? ' checked' : ''}>${NOMS[t]}</label>`).join('')}</fieldset>`}
+      <fieldset class="choix"><legend>Type</legend>${['SUR_PLACE', 'A_EMPORTER', 'A_L_AVANCE', 'LIVRAISON'].map((t) => `<label><input type="radio" name="type" value="${t}"${t === b.type ? ' checked' : ''}>${NOMS[t]}</label>`).join('')}</fieldset>
       ${b.type === 'SUR_PLACE' ? `<label>Numéro de table<input name="numtable" id="numtable" type="number" min="1" inputmode="numeric" value="${h(b.numtable)}"></label>` : ''}
       ${b.type === 'A_L_AVANCE' ? `<label>Date et heure prévues<input name="prevue" id="prevue" type="datetime-local" value="${h(b.prevue)}"></label>` : ''}
-      ${serveur ? '' : `<label>Client${oblige ? '' : ' (facultatif)'}<select name="client" id="client">${options(D.clients.map((c) => [c.num, `${c.nom} ${c.prenom}`]), b.client, oblige ? 'Choisir un client' : 'Client de passage')}</select></label>
-      <p><button type="button" class="lien" id="nouveau-client">Ajouter un client</button></p>`}
+      <label>Client${oblige ? '' : ' (facultatif)'}<select name="client" id="client">${options(D.clients.map((c) => [c.num, `${c.nom} ${c.prenom}`]), b.client, oblige ? 'Choisir un client' : 'Client de passage')}</select></label>
+      <p><button type="button" class="lien" id="nouveau-client">Ajouter un client</button></p>
       ${b.type === 'LIVRAISON' ? `<label>Adresse de livraison<select name="adresse" id="adresse">${options(adresses.map((a) => [a.num, `${a.libelle} : ${a.rue}, ${a.quartier}`]), b.adresse, adresses.length ? '' : b.client ? 'Aucune adresse' : 'Choisir d\'abord le client')}</select></label>
         ${b.client ? '<p><button type="button" class="lien" id="nouvelle-adresse">Ajouter une adresse</button></p>' : ''}
         <label>Frais de livraison (F)<input name="frais" id="frais" type="number" min="0" step="100" inputmode="numeric" value="${h(b.frais)}"></label>` : ''}
       <div id="panier"></div>
-      ${serveur ? '' : `<label>Paiement<select name="paiement" id="paiement">${options(MODES.map((m) => [m, 'Payée en ' + NOMS[m].toLowerCase()]), b.paiement, 'Plus tard')}</select></label>`}
-      <button class="fort">${serveur ? 'Envoyer en cuisine' : 'Enregistrer la commande'}</button></form></div>`;
+      <button class="fort">Envoyer en cuisine</button></form></div>`;
     vuePanier();
   }
 
@@ -275,7 +253,6 @@
       client: b.client || null,
       adresse: b.type === 'LIVRAISON' ? b.adresse || null : null,
       frais: b.frais || 0,
-      paiement: b.paiement || null,
       lignes: Object.entries(b.lignes).map(([article, qte]) => ({ article: Number(article), qte })),
     }, (num) => `Commande ${num} enregistrée`);
     if (r) {
@@ -326,29 +303,14 @@
     return `<div class="defile"><table class="${classe}"><thead><tr>${titres.map((x) => `<th${n(x)}>${t(x)}</th>`).join('')}</tr></thead><tbody>${lignes.map((l) => `<tr>${l.map((v, i) => `<td${n(titres[i])} data-l="${t(titres[i])}">${v}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
   }
 
-  // ---------- Écran : clients ----------
-  function vueClients() {
-    $('#vue').innerHTML = `<div class="entete"><h2>Clients</h2><button class="fort" id="ajout-client">Ajouter un client</button></div>${tableau(
-      ['Nom', 'Téléphone', 'Adresses', '*Commandes', '*Total payé', ''],
-      D.clients.map((c) => {
-        const siennes = D.commandes.filter((x) => x.client === c.num);
-        return [`${h(c.nom)} ${h(c.prenom)}`, h(c.telephone), D.adresses.filter((a) => a.client === c.num).map((a) => `${h(a.libelle)} : ${h(a.rue)}, ${h(a.quartier)}`).join('<br>') || 'Aucune',
-          siennes.length, francs(siennes.filter((x) => x.paiement).reduce((s, x) => s + x.montant, 0)), `<button data-adresse="${c.num}">Ajouter une adresse</button>`];
-      }))}`;
-  }
-
   // ---------- Écran : carte et stock ----------
-  function tableauStock(modifiable) {
-    return tableau(['Ingrédient', '*En stock', '*Alerte', ...(modifiable ? [''] : [])],
-      D.ingredients.map((i) => [h(i.nom), `<span class="${i.stock <= i.seuil ? 'bas' : ''}">${nombre(i.stock)} ${i.unite === 'piece' ? 'pièces' : i.unite}${i.stock <= i.seuil ? ', à racheter' : ''}</span>`, nombre(i.seuil), ...(modifiable ? [`<button data-stock="${i.num}">Ajouter</button>`] : [])]));
-  }
   function vueCarte() {
-    $('#vue').innerHTML = `<div class="deux"><section><h2>Carte</h2>${tableau(['Article', '*Prix', '*Portions', ''],
-      D.articles.map((a) => [`<span>${h(a.nom)}${a.aumenu ? '' : ' (retiré)'}</span>`, francs(a.prix), a.portions, `<button data-article="${a.num}">Modifier</button>`]))}</section>
-      <section><h2>Stock</h2>${tableauStock(true)}</section></div>`;
+    $('#vue').innerHTML = `<h2>Carte</h2><p class="aide">Changez un prix ou retirez un article de la carte.</p>${tableau(['Article', '*Prix', 'Présence', ''],
+      D.articles.map((a) => [h(a.nom), francs(a.prix), a.aumenu ? 'À la carte' : '<span class="bas">Retiré</span>', `<button data-article="${a.num}">Modifier</button>`]))}`;
   }
   function vueStock() {
-    $('#vue').innerHTML = `<h2>Stock</h2><p class="aide">Prévenez le gérant quand un ingrédient est à racheter.</p>${tableauStock(false)}`;
+    $('#vue').innerHTML = `<h2>Stock</h2><p class="aide">Quand un produit arrive, ajoutez la quantité reçue.</p>${tableau(['Ingrédient', '*En stock', '*Alerte', ''],
+      D.ingredients.map((i) => [h(i.nom), `<span class="${i.stock <= i.seuil ? 'bas' : ''}">${nombre(i.stock)} ${i.unite === 'piece' ? 'pièces' : i.unite}${i.stock <= i.seuil ? ', à racheter' : ''}</span>`, nombre(i.seuil), `<button data-stock="${i.num}">Ajouter</button>`]))}`;
   }
   function modifierArticle(num) {
     const a = trouver('articles', num);
@@ -361,16 +323,49 @@
       async (f) => { const r = await agir('reapprovisionner', { num, qte: f.qte }, 'Stock mis à jour'); if (r) afficher(); return r; });
   }
 
-  // ---------- Écran : ventes ----------
-  function vueVentes() {
-    const barres = (liste, format, nom) => {
+  // ---------- Écran : tableau de bord ----------
+  function vueBilan() {
+    const v = D.bilan;
+    const enDate = (x, format) => new Date(x + 'T12:00').toLocaleDateString('fr-FR', format);
+    const somme = (liste, champ) => liste.reduce((s, x) => s + x[champ], 0);
+    const pluriel = (n, mot) => `${n} ${mot}${n > 1 ? 's' : ''}`;
+    const barres = (liste, nom) => {
       const max = Math.max(...liste.map((x) => x.valeur), 1);
-      return `<div class="barres">${liste.map((x) => `<div><span>${h(nom(x.nom))}</span><i><b style="width:${x.valeur / max * 100}%"></b></i><strong>${format(x.valeur)}</strong></div>`).join('')}</div>`;
+      return liste.length ? `<div class="barres">${liste.map((x) => `<div><span>${h(nom(x.nom))}</span><i><b style="width:${x.valeur / max * 100}%"></b></i><strong>${x.valeur}</strong></div>`).join('')}</div>` : '<p class="note">Aucune commande ce jour-là</p>';
     };
-    const v = D.ventes;
-    $('#vue').innerHTML = `<h2>Recette encaissée</h2><p class="chiffre">${francs(v.jours.reduce((s, x) => s + x.valeur, 0))}</p><p class="note">${D.commandes.filter((c) => c.paiement).length} commandes payées</p><br>
-      <div class="deux"><section><h3>Par jour</h3>${barres(v.jours, francs, date)}</section><section><h3>Par mode de paiement</h3>${barres(v.modes, francs, (x) => NOMS[x])}</section>
-      <section><h3>Articles les plus vendus</h3>${barres(v.articles, nombre, (x) => x)}</section></div>`;
+    const recette = v.semaine[6].valeur;
+    const livraisons = v.types.find((t) => t.nom === 'LIVRAISON') || { valeur: 0, terminees: 0 };
+    const max = Math.max(...v.semaine.map((x) => x.valeur), 1);
+    const case_ = (titre, valeur, detail) => `<div><h3>${titre}</h3><p class="chiffre">${valeur}</p><p>${detail}</p></div>`;
+    $('#vue').innerHTML = `<div class="entete"><h2>${enDate(v.jour, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</h2>
+        <div class="jours"><button data-jour="-1" aria-label="Jour précédent">◀</button><input type="date" id="jour" value="${v.jour}" aria-label="Choisir une journée"><button data-jour="1" aria-label="Jour suivant">▶</button></div></div>
+      <div class="chiffres">
+        ${case_('Argent encaissé', francs(recette), pluriel(v.paiements, 'paiement'))}
+        ${case_('Commandes', somme(v.types, 'valeur'), 'dont ' + pluriel(somme(v.types, 'terminees'), 'terminée'))}
+        ${case_('Livraisons', livraisons.valeur, 'dont ' + pluriel(livraisons.terminees, 'terminée'))}
+      </div>
+      <section class="semaine"><h3>Argent encaissé sur sept jours : ${francs(somme(v.semaine, 'valeur'))}</h3>
+        <div class="colonnes">${v.semaine.map((x) => `<button data-date="${x.nom}"${x.nom === v.jour ? ' aria-current="date"' : ''} aria-label="${enDate(x.nom, { weekday: 'long', day: 'numeric', month: 'long' })} : ${francs(x.valeur)}"><span>${nombre(x.valeur)}</span><i style="height:${x.valeur / max * 130}px"></i><b>${enDate(x.nom, { weekday: 'short', day: 'numeric' })}</b></button>`).join('')}</div></section>
+      <div class="deux"><section><h3>Commandes par type</h3>${barres(v.types, (x) => NOMS[x])}</section>
+      <section><h3>Articles les plus commandés</h3>${barres(v.articles, (x) => x)}</section></div>
+      <p class="note">L'argent encaissé n'est pas le bénéfice : les dépenses ne sont pas enregistrées dans la base.</p>`;
+  }
+  async function choisirJour(nouveau) {
+    if (!nouveau) return;
+    try {
+      const r = await api(null, null, nouveau);
+      jour = nouveau;
+      D = r.donnees;
+      afficher();
+    } catch (e) {
+      if (e.connexion) deconnecter();
+      annoncer(e.message, true);
+    }
+  }
+  function decaler(n) {
+    const d = new Date(D.bilan.jour + 'T12:00Z');
+    d.setUTCDate(d.getUTCDate() + n);
+    return d.toISOString().slice(0, 10);
   }
 
   // ---------- Écran : équipe ----------
@@ -404,10 +399,10 @@
 
   // ---------- Navigation et événements ----------
   const ECRANS = {
-    service: ['Service', vueService], salle: ['Mes tables', vueSalle], caisse: ['Caisse', vueCaisse],
+    bilan: ['Tableau de bord', vueBilan], commandes: ['Commandes', vueCommandes], caisse: ['Caisse', vueCaisse],
     cuisine: ['Cuisine', vueCuisine], livraisons: ['Mes livraisons', vueLivraisons],
-    nouvelle: ['Nouvelle commande', vueNouvelle], historique: ['Historique', vueHistorique], clients: ['Clients', vueClients],
-    carte: ['Carte et stock', vueCarte], stock: ['Stock', vueStock], ventes: ['Ventes', vueVentes], equipe: ['Équipe', vueEquipe],
+    nouvelle: ['Nouvelle commande', vueNouvelle], historique: ['Historique', vueHistorique],
+    carte: ['Carte', vueCarte], stock: ['Stock', vueStock], equipe: ['Équipe', vueEquipe],
   };
   function ecran() {
     const permis = ROLES[D.compte.role];
@@ -421,10 +416,10 @@
   }
   // Toutes les 10 secondes, on affiche ce que les collègues ont changé
   setInterval(async () => {
-    if (!D || occupe || document.hidden || $('#boite').open || ['nouvelle', 'historique'].includes(ecran())) return;
+    if (!D || occupe || document.hidden || $('#boite').open || ['nouvelle', 'historique'].includes(ecran()) || document.activeElement.id === 'jour') return;
     try {
       const avant = D;
-      const r = await api();
+      const r = await api(null, null, jour);
       // Une action a eu lieu pendant l'attente : ses données sont plus récentes
       if (D !== avant || occupe || $('#boite').open) return;
       D = r.donnees;
@@ -440,17 +435,17 @@
     if (!b) return;
     const d = b.dataset;
     if (d.essai) connecter({ identifiant: d.essai, motdepasse: MOTDEPASSE_TEST });
+    else if (d.jour) choisirJour(decaler(Number(d.jour)));
+    else if (d.date) choisirJour(d.date);
     else if (d.a) actionTicket(d.a, Number(d.n));
     else if (d.plus) { brouillon.lignes[d.plus] = (brouillon.lignes[d.plus] || 0) + 1; vuePanier(); annoncer(`${trouver('articles', d.plus).nom} : ${brouillon.lignes[d.plus]} dans la commande`); }
     else if (d.moins) { if (--brouillon.lignes[d.moins] < 1) delete brouillon.lignes[d.moins]; vuePanier(); }
     else if (d.detail) detailCommande(Number(d.detail));
-    else if (d.adresse) nouvelleAdresse(Number(d.adresse), afficher);
     else if (d.article) modifierArticle(Number(d.article));
     else if (d.stock) ajouterStock(Number(d.stock));
     else if (d.reinit) reinitialiser(Number(d.reinit));
     else if (d.acces) changerAcces(Number(d.acces));
     else if (b.id === 'ajout-compte') nouveauCompte();
-    else if (b.id === 'ajout-client') nouveauClient(afficher);
     else if (b.id === 'nouveau-client') nouveauClient((num) => { brouillon.client = num; afficher(); });
     else if (b.id === 'nouvelle-adresse') nouvelleAdresse(brouillon.client, (num) => { brouillon.adresse = num; afficher(); });
   });
@@ -461,6 +456,7 @@
     if (e.target.name === 'type' || e.target.name === 'client') vueNouvelle();
     else vuePanier();
   });
+  $('#vue').addEventListener('change', (e) => { if (e.target.id === 'jour') choisirJour(e.target.value); });
   $('#vue').addEventListener('submit', (e) => {
     e.preventDefault();
     if (e.target.id === 'connexion') connecter(Object.fromEntries(new FormData(e.target)));

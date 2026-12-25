@@ -6,19 +6,9 @@ Projet académique réalisé par MOULOUNDA Shaleme (CFI-CIRAS) dans le cadre du 
 
 ## Aperçu
 
-![Interface du caissier](docs/schemas/app-caisse.png)
+![Tableau de bord du gérant](docs/schemas/app-ventes.png)
 
 - [Voir l'application](docs/06-application.md) : la connexion, les cinq interfaces et les droits de chacun.
-- [Voir les résultats](docs/05-resultats.md) : contenu des tables, parcours d'une commande, opérations refusées.
-- [Voir les réponses aux requêtes](docs/04-requetes-et-tests.md).
-- [`docs/resultats.html`](docs/resultats.html) rassemble tout sur une seule page, à télécharger puis à ouvrir dans un navigateur.
-
-## Modèle conceptuel
-
-## Ce que donne la base
-
-![Commandes en cours](docs/schemas/apercu.png)
-
 - [Voir les résultats](docs/05-resultats.md) : contenu des tables, parcours d'une commande, opérations refusées.
 - [Voir les réponses aux requêtes](docs/04-requetes-et-tests.md).
 - [`docs/resultats.html`](docs/resultats.html) rassemble tout sur une seule page, à télécharger puis à ouvrir dans un navigateur.
@@ -38,7 +28,6 @@ Projet académique réalisé par MOULOUNDA Shaleme (CFI-CIRAS) dans le cadre du 
 | [4. Requêtes et tests](docs/04-requetes-et-tests.md) | Jeu d'essai, requêtes avec leurs résultats, vérification des règles |
 | [5. Résultats](docs/05-resultats.md) | Contenu des tables, commande pas à pas, opérations refusées |
 | [6. Application](docs/06-application.md) | Connexion, interface de chaque métier, droits et limites |
-| [5. Résultats](docs/05-resultats.md) | Contenu des tables, commande pas à pas, opérations refusées |
 
 | Script | Rôle |
 |---|---|

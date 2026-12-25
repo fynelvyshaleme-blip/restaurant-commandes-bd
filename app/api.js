@@ -1,10 +1,11 @@
 // Échanges avec api.php, qui parle à MySQL.
 const SOURCE = 'Connecté à la base MySQL';
 
-async function api(action, donnees) {
+// jour : journée voulue pour les chiffres du gérant (facultatif)
+async function api(action, donnees, jour) {
   let reponse;
   try {
-    reponse = await fetch(action ? 'api.php?action=' + action : 'api.php', action ? {
+    reponse = await fetch(action ? 'api.php?action=' + action : 'api.php' + (jour ? '?jour=' + jour : ''), action ? {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(donnees),

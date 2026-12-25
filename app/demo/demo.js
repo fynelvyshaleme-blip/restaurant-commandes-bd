@@ -7,11 +7,11 @@ const CLE = 'demo-restaurant-2';
 // Comptes proposés sur la page de connexion
 const MOTDEPASSE_TEST = 'Resto-2026';
 const COMPTES_TEST = [
-  ['serveur', 'Prend les commandes des tables'],
-  ['cuisinier', 'Prépare les plats et voit le stock'],
-  ['caissier', 'Encaisse et remet les commandes'],
+  ['serveur', 'Prend et remet les commandes'],
+  ['cuisinier', 'Prépare les plats et tient le stock'],
+  ['caissier', 'Encaisse les commandes'],
   ['livreur1', 'Voit ses livraisons'],
-  ['gerant', 'Voit tout et gère les comptes'],
+  ['gerant', 'Voit les chiffres de la journée'],
 ];
 
 // Simple codage pour ne pas garder le mot de passe lisible dans le navigateur.
@@ -48,7 +48,7 @@ const cherche = (b, table, num) => b[table].find((x) => x.num === Number(num));
 const refuser = (texte) => { throw new Error(texte); };
 const suivant = (liste) => Math.max(0, ...liste.map((x) => x.num)) + 1;
 
-function lire(b, moi) {
+function lire(b, moi, jour) {
   const d = JSON.parse(JSON.stringify(b));
   for (const c of d.commandes) {
     c.montant = c.lignes.reduce((s, l) => s + l.qte * l.prix, c.frais);
@@ -58,18 +58,6 @@ function lire(b, moi) {
     a.portions = Math.min(...b.composition.filter((k) => k.article === a.num)
       .map((k) => Math.floor(cherche(b, 'ingredients', k.ingredient).stock / k.qte)));
   }
-  const total = (paires) => {
-    const t = {};
-    for (const [nom, v] of paires) t[nom] = (t[nom] || 0) + v;
-    return Object.entries(t).map(([nom, valeur]) => ({ nom, valeur }));
-  };
-  const payees = d.commandes.filter((c) => c.paiement);
-  const parValeur = (x, y) => y.valeur - x.valeur || x.nom.localeCompare(y.nom, 'fr');
-  d.ventes = {
-    jours: total(payees.map((c) => [c.datepaiement.slice(0, 10), c.montant])).sort((x, y) => (x.nom < y.nom ? -1 : 1)),
-    modes: total(payees.map((c) => [c.paiement, c.montant])).sort(parValeur),
-    articles: total(payees.flatMap((c) => c.lignes.map((l) => [cherche(d, 'articles', l.article).nom, l.qte]))).sort(parValeur).slice(0, 8),
-  };
   const nom = (x, y) => (x.nom + ' ' + (x.prenom || '')).localeCompare(y.nom + ' ' + (y.prenom || ''), 'fr');
   d.clients.sort(nom);
   d.ingredients.sort(nom);
@@ -79,8 +67,34 @@ function lire(b, moi) {
     l.actif = c ? c.actif : 1;
   }
   d.compte = moi;
+  d.bilan = moi.role === 'GERANT' ? bilan(d, jour) : null;
   d.comptes = d.comptes.map((c) => ({ ...c, nom: nomCompte(b, c), code: undefined }));
   return filtrer(d, moi);
+}
+
+// Chiffres du gérant pour une journée : seulement des totaux
+function bilan(d, demande) {
+  const jourDe = (x) => x.slice(0, 10);
+  const jour = demande || d.commandes.flatMap((c) => [c.date, c.datepaiement || '']).map(jourDe).sort().pop();
+  const total = (paires) => {
+    const t = {};
+    for (const [nom, v] of paires) t[nom] = (t[nom] || 0) + v;
+    return Object.entries(t).map(([nom, valeur]) => ({ nom, valeur }))
+      .sort((x, y) => y.valeur - x.valeur || x.nom.localeCompare(y.nom, 'fr'));
+  };
+  const payees = d.commandes.filter((c) => c.paiement);
+  const semaine = [6, 5, 4, 3, 2, 1, 0].map((n) => {
+    const nom = new Date(Date.parse(jour) - n * 86400000).toISOString().slice(0, 10);
+    return { nom, valeur: payees.filter((c) => jourDe(c.datepaiement) === nom).reduce((s, c) => s + c.montant, 0) };
+  });
+  const dujour = d.commandes.filter((c) => jourDe(c.date) === jour && c.etat !== 'ANNULEE');
+  return {
+    jour,
+    semaine,
+    paiements: payees.filter((c) => jourDe(c.datepaiement) === jour).length,
+    types: total(dujour.map((c) => [c.type, 1])).map((t) => ({ ...t, terminees: dujour.filter((c) => c.type === t.nom && c.etat === 'TERMINEE').length })),
+    articles: total(dujour.flatMap((c) => c.lignes.map((l) => [cherche(d, 'articles', l.article).nom, l.qte]))).slice(0, 5),
+  };
 }
 
 // Le nom d'un livreur se trouve dans la table des livreurs
@@ -88,38 +102,39 @@ const nomCompte = (b, c) => (c.livreur ? cherche(b, 'livreurs', c.livreur).nom :
 
 // Chaque rôle ne reçoit que les données dont il a besoin
 function filtrer(d, moi) {
-  if (moi.role === 'GERANT') return d;
-  d.comptes = [];
-  d.ventes = null;
+  if (moi.role !== 'GERANT') d.comptes = [];
   if (moi.role !== 'CUISINIER') d.ingredients = [];
-  if (moi.role === 'CAISSIER') return d;
-  const finie = (c) => c.etat === 'TERMINEE' || c.etat === 'ANNULEE';
+  if (moi.role === 'SERVEUR') return d;
   d.commandes = d.commandes.filter({
-    SERVEUR: (c) => c.type === 'SUR_PLACE' && !finie(c),
+    CAISSIER: (c) => !c.paiement && c.etat !== 'ANNULEE',
     CUISINIER: (c) => c.etat === 'ENREGISTREE' || c.etat === 'EN_PREPARATION',
-    LIVREUR: (c) => c.livreur === moi.livreur && !finie(c),
+    LIVREUR: (c) => c.livreur === moi.livreur && c.etat !== 'TERMINEE' && c.etat !== 'ANNULEE',
+    GERANT: () => false,
   }[moi.role]);
   if (moi.role !== 'LIVREUR') {
     for (const c of d.commandes) {
-      c.client = c.adresse = c.livreur = null;
-      if (moi.role === 'CUISINIER') c.montant = c.frais = c.paiement = null;
+      c.adresse = c.livreur = null;
+      if (moi.role === 'CUISINIER') c.client = c.montant = c.frais = c.paiement = null;
     }
   }
   d.clients = d.clients.filter((x) => d.commandes.some((c) => c.client === x.num));
+  if (moi.role === 'CAISSIER') for (const c of d.clients) c.telephone = c.email = null;
   d.adresses = d.adresses.filter((x) => d.commandes.some((c) => c.adresse === x.num));
   d.livreurs = [];
   return d;
 }
 
-// RG30 : ce que chaque rôle peut faire. Le gérant peut tout faire.
+// RG30 : ce que chaque rôle peut faire
 function verifierDroit(b, moi, action, d) {
-  if (moi.role === 'GERANT' || action === 'motdepasse') return;
+  if (action === 'motdepasse') return;
   const c = (action === 'payer' || action === 'avancer') ? cherche(b, 'commandes', d.num) : {};
   const avance = (...etats) => action === 'avancer' && etats.includes(d.etat);
   const permis = {
-    SERVEUR: () => (action === 'commander' && d.type === 'SUR_PLACE' && !d.paiement) || (c.type === 'SUR_PLACE' && avance('TERMINEE', 'ANNULEE')),
-    CAISSIER: () => ['commander', 'payer', 'livreur', 'client', 'adresse'].includes(action) || avance('ANNULEE') || (['A_EMPORTER', 'A_L_AVANCE'].includes(c.type) && avance('TERMINEE')),
-    CUISINIER: () => avance('EN_PREPARATION', 'PRETE'),
+    SERVEUR: () => ['commander', 'client', 'adresse', 'livreur'].includes(action)
+      || avance('ANNULEE') || (c.type !== 'LIVRAISON' && avance('TERMINEE')),
+    CAISSIER: () => action === 'payer',
+    CUISINIER: () => action === 'reapprovisionner' || avance('EN_PREPARATION', 'PRETE'),
+    GERANT: () => ['article', 'compte', 'compte_actif', 'compte_motdepasse'].includes(action),
     LIVREUR: () => c.livreur === moi.livreur && (action === 'payer' || avance('EN_LIVRAISON', 'TERMINEE')),
   }[moi.role]();
   if (!permis) refuser('RG30 : votre rôle ne permet pas cette opération');
@@ -160,7 +175,6 @@ const ACTIONS = {
         return { article: a.num, qte: l.qte, prix: a.prix };
       }).sort((x, y) => x.article - y.article),
     });
-    if (d.paiement) ACTIONS.payer(b, { num, mode: d.paiement });
     return num;
   },
   payer(b, d) {
@@ -253,7 +267,7 @@ const ACTIONS = {
   },
 };
 
-async function api(action, donnees) {
+async function api(action, donnees, jour) {
   relire();
   if (action === 'deconnexion') garderSession(null);
   if (action === 'connexion') {
@@ -269,7 +283,7 @@ async function api(action, donnees) {
   }
   const { num: n, identifiant, role, livreur } = compte;
   const moi = { num: n, nom: nomCompte(base, compte), identifiant, role, livreur };
-  if (!action || action === 'connexion') return { donnees: lire(base, moi) };
+  if (!action || action === 'connexion') return { donnees: lire(base, moi, jour) };
 
   // On travaille sur une copie : une opération refusée ne change rien
   const copie = JSON.parse(JSON.stringify(base));

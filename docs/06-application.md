@@ -12,11 +12,11 @@ Les comptes de test sont fictifs et ont tous le même mot de passe, `Resto-2026`
 
 | Rôle | Identifiant | Écrans |
 |---|---|---|
-| Serveur | `serveur` | Mes tables, Nouvelle commande |
+| Serveur | `serveur` | Commandes, Nouvelle commande, Historique |
 | Cuisinier | `cuisinier` | Cuisine, Stock |
-| Caissier | `caissier` | Caisse, Nouvelle commande, Clients, Historique |
+| Caissier | `caissier` | Caisse |
 | Livreur | `livreur1`, `livreur2`, `livreur3` | Mes livraisons |
-| Gérant | `gerant` | Tous les écrans, dont Ventes et Équipe |
+| Gérant | `gerant` | Tableau de bord, Carte, Équipe |
 
 Chacun peut changer son mot de passe. Le gérant crée les comptes, en désactive ou donne un nouveau mot de passe depuis l'écran Équipe.
 
@@ -24,25 +24,29 @@ Chacun peut changer son mot de passe. Le gérant crée les comptes, en désactiv
 
 ### Serveur
 
-Il voit ses tables : ce qui est en cuisine, ce qu'il faut servir et les tables payées à libérer.
+Il suit chaque commande, de la cuisine au client. Il apporte les plats prêts, remet les commandes payées et choisit le livreur.
 
 ![Interface du serveur](schemas/app-serveur.png)
 
+Il enregistre les quatre types de commandes et peut ajouter un client. Le nombre de portions possibles vient du stock.
+
+![Saisie d'une commande](schemas/app-commande.png)
+
 ### Cuisinier
 
-Il voit ce qu'il faut préparer, sans les prix ni les clients. Il consulte aussi le stock.
+Il voit ce qu'il faut préparer, sans les prix ni les clients.
 
 ![Interface du cuisinier](schemas/app-cuisine.png)
 
+Il tient aussi le stock : les ingrédients à racheter sont signalés, et il ajoute les quantités reçues.
+
+![Stock](schemas/app-stock.png)
+
 ### Caissier
 
-Chaque commande est rangée selon ce qu'il reste à faire : encaisser, choisir un livreur ou remettre au client.
+Il voit seulement les commandes à encaisser. Une commande payée disparaît de son écran.
 
 ![Interface du caissier](schemas/app-caisse.png)
-
-Il enregistre aussi les commandes à emporter, à l'avance et en livraison. Le nombre de portions possibles vient du stock.
-
-![Saisie d'une commande](schemas/app-commande.png)
 
 ### Livreur
 
@@ -52,19 +56,25 @@ Il ne voit que ses livraisons, avec l'adresse et le téléphone du client. Il en
 
 ### Gérant
 
-Il suit tout le service et peut remplacer un collègue absent. Il gère la carte, le stock, les ventes et les comptes.
+Son tableau de bord répond à trois questions : combien d'argent est entré dans la journée, combien de commandes ont été passées et combien de livraisons. Il peut choisir une autre journée. Il ne reçoit aucune liste de commandes ni de clients.
 
-![Interface du gérant](schemas/app-service.png)
+![Tableau de bord du gérant](schemas/app-ventes.png)
 
-![Carte et stock](schemas/app-stock.png)
+| Chiffre | Calcul |
+|---|---|
+| Argent encaissé | Total des commandes payées ce jour-là, frais de livraison compris |
+| Commandes | Commandes enregistrées ce jour-là, sans les commandes annulées |
+| Livraisons | Parmi ces commandes, celles qui sont en livraison |
 
-![Ventes](schemas/app-ventes.png)
+L'argent encaissé n'est pas un bénéfice : la base n'enregistre pas les dépenses. Au départ, l'écran montre la dernière journée où il y a eu une commande ou un paiement.
+
+Le gérant s'occupe aussi des prix de la carte et des comptes de l'équipe.
 
 ![Équipe](schemas/app-equipe.png)
 
 ## 3. Qui contrôle les règles ?
 
-**La base** contrôle les règles des commandes. Ici, le gérant essaie de remettre au client la commande 13, qui n'est pas payée. MySQL refuse et l'application affiche son message.
+**La base** contrôle les règles des commandes. Ici, le cuisinier essaie de préparer cinq salades d'avocat alors qu'il reste trois avocats. MySQL refuse et l'application affiche son message.
 
 ![Opération refusée](schemas/app-refus.png)
 
@@ -72,17 +82,17 @@ Il suit tout le service et peut remplacer un collègue absent. Il gère la carte
 
 | Opération | Serveur | Cuisinier | Caissier | Livreur | Gérant |
 |---|---|---|---|---|---|
-| Enregistrer une commande | sur place | non | oui | non | oui |
-| Commencer, marquer comme prête | non | oui | non | non | oui |
-| Encaisser | non | non | oui | ses livraisons | oui |
-| Choisir le livreur | non | non | oui | non | oui |
-| Partir en livraison | non | non | non | ses livraisons | oui |
-| Terminer une commande | sur place | non | à emporter, à l'avance | ses livraisons | oui |
-| Annuler une commande | sur place | non | oui | non | oui |
-| Ajouter un client, une adresse | non | non | oui | non | oui |
-| Gérer la carte, le stock, les comptes | non | non | non | non | oui |
+| Enregistrer ou annuler une commande | oui | non | non | non | non |
+| Ajouter un client, une adresse | oui | non | non | non | non |
+| Choisir le livreur | oui | non | non | non | non |
+| Préparer une commande | non | oui | non | non | non |
+| Ajouter du stock | non | oui | non | non | non |
+| Encaisser | non | non | oui | ses livraisons | non |
+| Remettre la commande au client | sauf livraison | non | non | ses livraisons | non |
+| Voir les chiffres de la journée | non | non | non | non | oui |
+| Gérer la carte et les comptes | non | non | non | non | oui |
 
-Les demandes interdites ont été envoyées directement au serveur pour chaque rôle : toutes ont été refusées.
+Pour chaque rôle, les demandes interdites ont été envoyées directement au serveur : toutes ont été refusées.
 
 Une opération est enregistrée en entier ou pas du tout, grâce à une transaction. Un numéro de commande peut donc manquer dans la liste : il a été attribué à une commande refusée.
 

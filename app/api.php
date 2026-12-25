@@ -36,7 +36,7 @@ function nombres($lignes, $colonnes)
     return $lignes;
 }
 
-function lire_tout($bd, $moi)
+function lire_tout($bd, $moi, $jour = null)
 {
     $commandes = nombres(lignes($bd, "
         select C.NUMCOMMANDE as num, C.DATECOMMANDE as date, C.TYPECOMMANDE as type,
@@ -113,62 +113,102 @@ function lire_tout($bd, $moi)
             from   COMPTE C
                    left join LIVREUR L on L.NUMLIVREUR = C.NUMLIVREUR
             order by C.NUMCOMPTE"), ['num', 'actif']),
-        'ventes' => $moi['role'] !== 'GERANT' ? null : [
-            'jours' => nombres(lignes($bd, "
-                select cast(P.DATEPAIEMENT as date) as nom, sum(M.MONTANTTOTAL) as valeur
-                from   PAIEMENT P
-                       join V_MONTANT_COMMANDE M on M.NUMCOMMANDE = P.NUMCOMMANDE
-                group by cast(P.DATEPAIEMENT as date) order by nom"), ['valeur']),
-            'modes' => nombres(lignes($bd, "
-                select P.MODEPAIEMENT as nom, sum(M.MONTANTTOTAL) as valeur
-                from   PAIEMENT P
-                       join V_MONTANT_COMMANDE M on M.NUMCOMMANDE = P.NUMCOMMANDE
-                group by P.MODEPAIEMENT order by valeur desc"), ['valeur']),
-            'articles' => nombres(lignes($bd, "
-                select A.NOM as nom, sum(D.QUANTITE) as valeur
-                from   ARTICLE A
-                       join DETAIL D   on D.NUMARTICLE = A.NUMARTICLE
-                       join PAIEMENT P on P.NUMCOMMANDE = D.NUMCOMMANDE
-                group by A.NUMARTICLE, A.NOM order by valeur desc, nom limit 8"), ['valeur']),
-        ],
+        'bilan' => $moi['role'] !== 'GERANT' ? null : bilan($bd, $jour),
     ], $moi);
+}
+
+// Chiffres du gérant pour une journée : seulement des totaux.
+// Sans date demandée, on prend la dernière journée où il s'est passé quelque chose.
+function bilan($bd, $jour)
+{
+    if (!preg_match('/^\d{4}-\d\d-\d\d$/', (string) $jour) || !strtotime($jour)) {
+        $jour = $bd->query("
+            select cast(greatest(coalesce((select max(DATECOMMANDE) from COMMANDE), '2000-01-01'),
+                                 coalesce((select max(DATEPAIEMENT) from PAIEMENT), '2000-01-01')) as date)")
+            ->fetchColumn();
+    }
+    $lire = function ($sql, $debut, $colonnes) use ($bd, $jour) {
+        $q = $bd->prepare($sql);
+        $q->execute([$debut, date('Y-m-d', strtotime($jour . ' +1 day'))]);
+        return nombres($q->fetchAll(), $colonnes);
+    };
+
+    // Recettes des sept derniers jours ; un jour sans vente vaut zéro
+    $debut = date('Y-m-d', strtotime($jour . ' -6 days'));
+    $recettes = array_column($lire("
+        select cast(P.DATEPAIEMENT as date) as nom, sum(M.MONTANTTOTAL) as valeur
+        from   PAIEMENT P
+               join V_MONTANT_COMMANDE M on M.NUMCOMMANDE = P.NUMCOMMANDE
+        where  P.DATEPAIEMENT >= ? and P.DATEPAIEMENT < ?
+        group by cast(P.DATEPAIEMENT as date)", $debut, ['valeur']), 'valeur', 'nom');
+    $semaine = [];
+    for ($i = 0; $i < 7; $i++) {
+        $d = date('Y-m-d', strtotime("$debut +$i days"));
+        $semaine[] = ['nom' => $d, 'valeur' => $recettes[$d] ?? 0];
+    }
+
+    return [
+        'jour' => $jour,
+        'semaine' => $semaine,
+        'paiements' => $lire("
+            select count(*) as nombre from PAIEMENT
+            where  DATEPAIEMENT >= ? and DATEPAIEMENT < ?", $jour, ['nombre'])[0]['nombre'],
+        // Commandes de la journée par type, sans les commandes annulées
+        'types' => $lire("
+            select C.TYPECOMMANDE as nom, count(*) as valeur,
+                   sum(E.ETAT = 'TERMINEE') as terminees
+            from   COMMANDE C
+                   join V_ETAT_COMMANDE E on E.NUMCOMMANDE = C.NUMCOMMANDE
+            where  C.DATECOMMANDE >= ? and C.DATECOMMANDE < ? and E.ETAT <> 'ANNULEE'
+            group by C.TYPECOMMANDE order by valeur desc, nom", $jour, ['valeur', 'terminees']),
+        'articles' => $lire("
+            select A.NOM as nom, sum(D.QUANTITE) as valeur
+            from   COMMANDE C
+                   join V_ETAT_COMMANDE E on E.NUMCOMMANDE = C.NUMCOMMANDE
+                   join DETAIL D  on D.NUMCOMMANDE = C.NUMCOMMANDE
+                   join ARTICLE A on A.NUMARTICLE = D.NUMARTICLE
+            where  C.DATECOMMANDE >= ? and C.DATECOMMANDE < ? and E.ETAT <> 'ANNULEE'
+            group by A.NUMARTICLE, A.NOM order by valeur desc, nom limit 5", $jour, ['valeur']),
+    ];
 }
 
 // Chaque rôle ne reçoit que les données dont il a besoin
 function filtrer($d, $moi)
 {
     $role = $moi['role'];
-    if ($role === 'GERANT') {
+    if ($role === 'SERVEUR') {
+        $d['ingredients'] = [];
         return $d;
     }
     if ($role !== 'CUISINIER') {
         $d['ingredients'] = [];
     }
-    if ($role === 'CAISSIER') {
-        return $d;
-    }
 
-    // Serveur, cuisinier et livreur : seulement les commandes en cours qui les concernent
+    // Les autres ne voient que les commandes qui les concernent ; le gérant, aucune
     $d['commandes'] = array_values(array_filter($d['commandes'], function ($c) use ($moi) {
         switch ($moi['role']) {
-            case 'SERVEUR':
-                return $c['type'] === 'SUR_PLACE' && !in_array($c['etat'], ['TERMINEE', 'ANNULEE']);
+            case 'CAISSIER':
+                return $c['paiement'] === null && $c['etat'] !== 'ANNULEE';
             case 'CUISINIER':
                 return in_array($c['etat'], ['ENREGISTREE', 'EN_PREPARATION']);
-            default:
+            case 'LIVREUR':
                 return $c['livreur'] === $moi['livreur'] && !in_array($c['etat'], ['TERMINEE', 'ANNULEE']);
+            default:
+                return false;
         }
     }));
     $clients = [];
     $adresses = [];
-    if ($role === 'LIVREUR') {
+    if ($role === 'LIVREUR' || $role === 'CAISSIER') {
         $clients = array_column($d['commandes'], 'client');
+    }
+    if ($role === 'LIVREUR') {
         $adresses = array_column($d['commandes'], 'adresse');
     } else {
         foreach ($d['commandes'] as &$c) {
-            $c['client'] = $c['adresse'] = $c['livreur'] = null;
+            $c['adresse'] = $c['livreur'] = null;
             if ($role === 'CUISINIER') {
-                $c['montant'] = $c['frais'] = $c['paiement'] = null;
+                $c['client'] = $c['montant'] = $c['frais'] = $c['paiement'] = null;
             }
         }
         unset($c);
@@ -179,6 +219,13 @@ function filtrer($d, $moi)
     $d['adresses'] = array_values(array_filter($d['adresses'], function ($a) use ($adresses) {
         return in_array($a['num'], $adresses, true);
     }));
+    if ($role === 'CAISSIER') {
+        // Le nom suffit pour reconnaître le client à la caisse
+        foreach ($d['clients'] as &$c) {
+            $c['telephone'] = $c['email'] = null;
+        }
+        unset($c);
+    }
     $d['livreurs'] = [];
     return $d;
 }
@@ -234,11 +281,11 @@ function empreinte($motdepasse)
     return password_hash($motdepasse, PASSWORD_BCRYPT);
 }
 
-// RG30 : ce que chaque rôle peut faire. Le gérant peut tout faire.
+// RG30 : ce que chaque rôle peut faire
 function verifier_droit($bd, $moi, $action, $d)
 {
     $role = $moi['role'];
-    if ($role === 'GERANT' || $action === 'motdepasse') {
+    if ($action === 'motdepasse') {
         return;
     }
     $c = ['TYPECOMMANDE' => null, 'NUMLIVREUR' => null];
@@ -251,19 +298,20 @@ function verifier_droit($bd, $moi, $action, $d)
         $q->execute([champ($d, 'num')]);
         $c = $q->fetch() ?: $c;
     }
-    $surPlace = $c['TYPECOMMANDE'] === 'SUR_PLACE';
     $etat = champ($d, 'etat');
     $permis = false;
 
     if ($role === 'SERVEUR') {
-        $permis = ($action === 'commander' && champ($d, 'type') === 'SUR_PLACE' && champ($d, 'paiement') === null)
-            || ($action === 'avancer' && $surPlace && in_array($etat, ['TERMINEE', 'ANNULEE'], true));
-    } elseif ($role === 'CAISSIER') {
-        $permis = in_array($action, ['commander', 'payer', 'livreur', 'client', 'adresse'])
+        $permis = in_array($action, ['commander', 'client', 'adresse', 'livreur'], true)
             || ($action === 'avancer' && ($etat === 'ANNULEE'
-                || ($etat === 'TERMINEE' && in_array($c['TYPECOMMANDE'], ['A_EMPORTER', 'A_L_AVANCE'], true))));
+                || ($etat === 'TERMINEE' && $c['TYPECOMMANDE'] !== 'LIVRAISON')));
+    } elseif ($role === 'CAISSIER') {
+        $permis = $action === 'payer';
     } elseif ($role === 'CUISINIER') {
-        $permis = $action === 'avancer' && in_array($etat, ['EN_PREPARATION', 'PRETE'], true);
+        $permis = $action === 'reapprovisionner'
+            || ($action === 'avancer' && in_array($etat, ['EN_PREPARATION', 'PRETE'], true));
+    } elseif ($role === 'GERANT') {
+        $permis = in_array($action, ['article', 'compte', 'compte_actif', 'compte_motdepasse'], true);
     } elseif ($role === 'LIVREUR') {
         $permis = $c['NUMLIVREUR'] !== null && (int) $c['NUMLIVREUR'] === $moi['livreur']
             && ($action === 'payer'
@@ -318,10 +366,6 @@ function agir($bd, $action, $d, $moi)
                 }
                 executer($bd, 'insert into LIVRAISON (NUMCOMMANDE, NUMADRESSE, FRAIS) values (?, ?, ?)',
                     [$num, champ($d, 'adresse'), champ($d, 'frais') ?? 0]);
-            }
-            if (champ($d, 'paiement') !== null) {
-                executer($bd, 'insert into PAIEMENT (NUMCOMMANDE, MODEPAIEMENT) values (?, ?)',
-                    [$num, champ($d, 'paiement')]);
             }
             return $num;
 
@@ -504,7 +548,7 @@ try {
         throw new NonConnecte();
     }
     if ($lecture || $action === 'connexion') {
-        repondre(['donnees' => lire_tout($bd, $moi)]);
+        repondre(['donnees' => lire_tout($bd, $moi, $lecture ? champ($_GET, 'jour') : null)]);
     }
 
     // Une opération est enregistrée en entier, ou pas du tout

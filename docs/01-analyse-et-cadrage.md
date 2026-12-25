@@ -60,11 +60,11 @@ Cinq métiers participent à ce parcours :
 
 | Rôle | Ce qu'il fait |
 |---|---|
-| Serveur | Prend les commandes des tables, sert les plats et libère la table |
-| Cuisinier | Commence les préparations et signale les commandes prêtes |
-| Caissier | Prend tous les types de commandes, encaisse, choisit le livreur et remet les commandes |
+| Serveur | Prend toutes les commandes, sert les plats, remet les commandes et choisit le livreur |
+| Cuisinier | Prépare les commandes, signale celles qui sont prêtes et tient le stock |
+| Caissier | Encaisse, et rien d'autre |
 | Livreur | Livre ses commandes et encaisse à l'arrivée si besoin |
-| Gérant | Suit tout le service, gère la carte, le stock, les ventes et les comptes |
+| Gérant | Consulte les chiffres de la journée, gère la carte et les comptes |
 
 ## 4. Règles de gestion
 
@@ -128,7 +128,7 @@ Les règles sont numérotées pour pouvoir être suivies du MCD jusqu'aux script
 | RG27 | Un compte a un seul rôle : gérant, serveur, caissier, cuisinier ou livreur. | H |
 | RG28 | Le compte d'un livreur est relié à un seul livreur, qui a un compte au plus. Les autres comptes ne sont reliés à aucun livreur. | H |
 | RG29 | Un compte n'est pas supprimé : il est désactivé et ne permet plus de se connecter. | H |
-| RG30 | Chaque rôle ne voit que les données et n'effectue que les opérations de son travail. Le gérant a accès à tout. | H |
+| RG30 | Chaque rôle ne voit que les données et n'effectue que les opérations de son travail. Le gérant voit des totaux, pas le détail des commandes. | H |
 
 La règle RG23 évite d'avoir à gérer les remboursements et les retours en stock, qui sortent du thème.
 
