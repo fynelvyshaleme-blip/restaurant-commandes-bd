@@ -66,6 +66,24 @@ insert into INGREDIENT (NUMINGREDIENT, NOM, UNITE, QTESTOCK, SEUILALERTE) values
     (14, 'Fleurs de bissap',  'g',       500,  100),
     (15, 'Bouteille d''eau 50 cl', 'piece', 24,   12);
 
+-- Comptes de test, fictifs. Leur mot de passe commun est Resto-2026.
+-- Seule son empreinte est enregistrée ; elle change d'un compte à l'autre.
+insert into COMPTE (NUMCOMPTE, IDENTIFIANT, MOTDEPASSE, NOM, ROLE, NUMLIVREUR) values
+    (1, 'gerant', '$2y$10$Lv8riqGXGk5SfUDqwDRt0u/wdSe3E/lMnEEat0tc2C.ARYjoehWUK',
+        'Hélène MINTSA', 'GERANT', null),
+    (2, 'serveur', '$2y$10$zNiFN2VaBZovxPQEr4VnZ.xF8BmlSo01yNsAFoEtxHFn5gMAJJQNi',
+        'Yann BOUASSA', 'SERVEUR', null),
+    (3, 'caissier', '$2y$10$PCrIhotTW5b.hLLRJNZ1pupKa6fvsoDXCf.HAkRN4.2c0zih69ioe',
+        'Inès MOUELE', 'CAISSIER', null),
+    (4, 'cuisinier', '$2y$10$jk7s4xYjlJCoJnCdZe.CY.B11wm3jpyvM3UvjKfh588Q7lW6Nyh/W',
+        'Serge NDOUTOUME', 'CUISINIER', null),
+    (5, 'livreur1', '$2y$10$smvWQyjPfiUgcjWbGruT.eBEZo1Nihki9.GTeBaQJlGvkSsvZ3mZe',
+        null, 'LIVREUR', 1),
+    (6, 'livreur2', '$2y$10$OfBhQkA8m3I.D409Notp9.cR9mD606zfsDqs02yZ4fhP.z2HvEKq2',
+        null, 'LIVREUR', 2),
+    (7, 'livreur3', '$2y$10$a3/dh8z9TxIhPdZmcKUzj.I7ZnACfgGI3Fhm0VKIamGjreWfpDV3q',
+        null, 'LIVREUR', 3);
+
 insert into COMPOSITION (NUMARTICLE, NUMINGREDIENT, QUANTITE) values
     ( 1,  6,   1), ( 1,  7,  80), ( 1,  8,  20),
     ( 2,  3,  80), ( 2,  8,  20), ( 2, 11,  60), ( 2,  9,  30),

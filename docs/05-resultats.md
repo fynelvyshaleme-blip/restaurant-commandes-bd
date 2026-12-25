@@ -41,7 +41,7 @@ Ces opérations ont été tentées volontairement. La base les a toutes refusée
 | Terminer la commande 13, prête mais pas encore payée | RG24 | ERROR 1644 (45000): RG24 : cette commande n'est pas payée |
 | Préparer 50 salades d'avocat avec 3 avocats en stock | RG08 | ERROR 1644 (45000): RG08 : stock insuffisant pour la commande 15 (Avocat, Tomate) |
 
-## 4. Contenu des 11 tables
+## 4. Contenu des 12 tables
 
 ### CLIENT
 
@@ -321,3 +321,17 @@ Les livraisons (6 lignes).
 | 9 | 2000 | 6 | 2 |
 | 12 | 1000 | 1 | 1 |
 | 15 | 1500 | 3 | *null* |
+
+### COMPTE
+
+Les comptes de test du personnel. Les empreintes des mots de passe sont abrégées ici (7 lignes).
+
+| NUMCOMPTE | IDENTIFIANT | MOTDEPASSE | NOM | ROLE | ACTIF | NUMLIVREUR |
+|---|---|---|---|---|---:|---|
+| 1 | gerant | $2y$10$Lv8ri… | Hélène MINTSA | GERANT | 1 | *null* |
+| 2 | serveur | $2y$10$zNiFN… | Yann BOUASSA | SERVEUR | 1 | *null* |
+| 3 | caissier | $2y$10$PCrIh… | Inès MOUELE | CAISSIER | 1 | *null* |
+| 4 | cuisinier | $2y$10$jk7s4… | Serge NDOUTOUME | CUISINIER | 1 | *null* |
+| 5 | livreur1 | $2y$10$smvWQ… | *null* | LIVREUR | 1 | 1 |
+| 6 | livreur2 | $2y$10$OfBhQ… | *null* | LIVREUR | 1 | 2 |
+| 7 | livreur3 | $2y$10$a3/dh… | *null* | LIVREUR | 1 | 3 |

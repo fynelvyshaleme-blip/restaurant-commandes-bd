@@ -6,7 +6,9 @@ html,body{height:100%}
 body{margin:0;background:var(--fond);color:var(--encre);font:16px/1.45 Figtree,"Segoe UI",Arial,sans-serif;display:flex;flex-direction:column;overflow-x:clip}
 header,main,footer{padding-inline:max(16px,calc((100vw - 1280px)/2))}
 header{background:var(--rouge);color:#fff;padding-top:14px}
-h1{font-size:24px;line-height:1.1;margin:0 0 6px;font-weight:800}
+.bandeau{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 24px;padding-bottom:8px}
+h1{font-size:24px;line-height:1.1;margin:0;font-weight:800}
+#moi{display:flex;flex-wrap:wrap;align-items:center;gap:8px}#moi span{margin-right:6px}#moi button{background:none;border-color:#fff;color:#fff}#moi button:hover{background:#fff;color:#8c1239}
 nav{display:flex;gap:4px 24px;overflow-x:auto}
 nav a{flex:none;color:#fff;text-decoration:none;font-weight:600;padding:10px 0;min-height:44px;border-bottom:4px solid transparent}
 nav a[aria-current]{border-color:var(--jaune)}
@@ -23,16 +25,24 @@ button.fort{background:var(--accent);border-color:var(--accent);color:var(--sur)
 button.fort:hover{filter:brightness(1.15)}
 button.lien{border:0;background:none;color:inherit;text-decoration:underline;padding:8px 4px}
 :focus-visible{outline:3px solid var(--jaune);outline-offset:2px}
+[hidden]{display:none!important}
 label{display:block;font-weight:600;margin-bottom:12px}
 label input,label select{display:block;width:100%;margin-top:4px;font-weight:400}
 .note{color:var(--gris)}
+.aide{color:var(--gris);font-size:17px;margin-bottom:16px}
+/* Connexion */
+.connexion{display:flex;flex-wrap:wrap;gap:36px;justify-content:center;align-items:flex-start;padding-top:12px}
+.connexion form,.connexion section{flex:1 1 300px;max-width:420px}
+.connexion form{background:var(--doux);border-top:5px solid var(--jaune);padding:22px}
+.connexion .fort{width:100%;margin-bottom:12px}
+.essai{display:grid;grid-template-columns:7em 1fr;gap:12px;width:100%;text-align:left;font-weight:400;margin-bottom:8px;padding:10px 14px}
 /* Tableau de service */
-.tableau{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.tableau{display:grid;grid-template-columns:repeat(var(--n,4),minmax(0,1fr));gap:16px}
 .tableau>section{background:var(--doux);padding:12px;border-top:5px solid var(--jaune)}
 .tableau h2{font-size:18px;display:flex;justify-content:space-between}
 .ticket{background:light-dark(#fff,#3a1a26);padding:12px;margin-bottom:12px;border:1px solid var(--trait);border-radius:4px}
 .tete,.pied{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 8px;align-items:baseline}
-.tete b{font-size:20px}
+.tete b{font-size:19px}.ticket a{color:var(--accent);font-weight:600;display:inline-block;padding:10px 0}
 .ticket ul,.panier{list-style:none;margin:8px 0;padding:8px 0;border-block:1px dashed var(--gris)}
 .ticket p{margin:0}
 .du{background:var(--jaune);color:#2a0d17;padding:0 8px;border-radius:3px}
@@ -61,6 +71,7 @@ table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
 th{text-align:left;color:var(--gris);border-bottom:2px solid var(--accent);padding:8px 14px 8px 0;white-space:nowrap}
 td{border-bottom:1px solid var(--trait);padding:6px 14px 6px 0}
 .n{text-align:right}
+.cote{display:inline-flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
 .bas{color:var(--accent);font-weight:600}
 .entete{display:flex;flex-wrap:wrap;gap:8px 20px;justify-content:space-between;align-items:center;margin-bottom:12px}.entete h2{margin:0}
 .entete input{width:min(100%,280px)}

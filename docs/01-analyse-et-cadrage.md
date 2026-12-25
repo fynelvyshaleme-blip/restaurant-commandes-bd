@@ -32,6 +32,8 @@ L'intérêt du projet est double. Pour le restaurant, il apporte des données fi
 | Stocks | Connaître les quantités disponibles et repérer les ruptures |
 | Suivi et historique | Connaître l'état d'une commande et la date de chaque changement |
 
+Un neuvième besoin vient de l'usage : chaque membre du personnel se connecte avec son compte et ne voit que ce qui concerne son métier.
+
 ### 2.2 Ce qui est volontairement exclu
 
 | Élément exclu | Raison |
@@ -39,9 +41,8 @@ L'intérêt du projet est double. Pour le restaurant, il apporte des données fi
 | Plusieurs restaurants | L'énoncé précise qu'il s'agit d'un seul restaurant |
 | Paiement en plusieurs fois, remboursement | L'énoncé impose un paiement en une seule fois |
 | Fournisseurs et achats | Le besoin porte sur les quantités disponibles, pas sur l'approvisionnement |
-| Salaires, plannings, gestion du personnel | Hors du thème ; seul le livreur est retenu, car il fait partie du suivi d'une livraison |
+| Salaires, plannings, gestion du personnel | Hors du thème ; on retient seulement le compte de chaque personne et le livreur, qui fait partie du suivi d'une livraison |
 | Plan de salle et réservation de tables | Un numéro de table sur la commande suffit |
-| Comptes et mots de passe des employés | L'application fournie sert à utiliser la base sur un poste local |
 
 ## 3. Fonctionnement du restaurant
 
@@ -54,6 +55,16 @@ Une commande suit toujours le même parcours :
 5. **Clôture.** La commande payée et remise au client est terminée. Elle reste dans l'historique.
 
 ![États d'une commande](schemas/etats.png)
+
+Cinq métiers participent à ce parcours :
+
+| Rôle | Ce qu'il fait |
+|---|---|
+| Serveur | Prend les commandes des tables, sert les plats et libère la table |
+| Cuisinier | Commence les préparations et signale les commandes prêtes |
+| Caissier | Prend tous les types de commandes, encaisse, choisit le livreur et remet les commandes |
+| Livreur | Livre ses commandes et encaisse à l'arrivée si besoin |
+| Gérant | Suit tout le service, gère la carte, le stock, les ventes et les comptes |
 
 ## 4. Règles de gestion
 
@@ -108,6 +119,17 @@ Les règles sont numérotées pour pouvoir être suivies du MCD jusqu'aux script
 | RG23 | Une commande ne peut être annulée que si elle n'est ni payée, ni en préparation. | H |
 | RG24 | Une commande n'est terminée qu'une fois payée. | H |
 
+### Comptes du personnel
+
+| N° | Règle | Origine |
+|---|---|---|
+| RG25 | Chaque membre du personnel a son propre compte, avec un identifiant unique. | H |
+| RG26 | Un mot de passe n'est jamais enregistré en clair : la base ne garde que son empreinte. | H |
+| RG27 | Un compte a un seul rôle : gérant, serveur, caissier, cuisinier ou livreur. | H |
+| RG28 | Le compte d'un livreur est relié à un seul livreur, qui a un compte au plus. Les autres comptes ne sont reliés à aucun livreur. | H |
+| RG29 | Un compte n'est pas supprimé : il est désactivé et ne permet plus de se connecter. | H |
+| RG30 | Chaque rôle ne voit que les données et n'effectue que les opérations de son travail. Le gérant a accès à tout. | H |
+
 La règle RG23 évite d'avoir à gérer les remboursements et les retours en stock, qui sortent du thème.
 
 ## 5. Repérage des concepts importants
@@ -127,6 +149,7 @@ Conformément à la suggestion du cours (module 3, analyse préliminaire), voici
 | PAIEMENT | Règlement complet d'une commande |
 | LIVRAISON | Acheminement d'une commande vers une adresse |
 | LIVREUR | Personne chargée de livraisons |
+| COMPTE | Accès d'un membre du personnel à l'application |
 
 **Synonymes.** L'énoncé parle de « plats » et de « produits ». Les deux ont un nom, un prix et sont commandés de la même manière : un seul concept, ARTICLE, les réunit, et la catégorie les distingue.
 
@@ -159,7 +182,11 @@ L'état actuel d'une commande est le dernier état enregistré dans SUIVI. Une c
 
 Les quatre types partagent presque toutes leurs propriétés. Créer un type d'entités par type de commande compliquerait le schéma sans rien apporter. Un attribut à quatre valeurs, complété par les règles RG10, RG13, RG14 et RG15, suffit.
 
-### 6.6 Utiliser MySQL
+### 6.6 Représenter le rôle par un attribut
+
+Un type d'entités ROLE n'aurait qu'un nom, et les cinq rôles sont fixes : un attribut suffit, comme pour la catégorie d'un article. Les droits de chaque rôle sont contrôlés par l'application, car la base ne sait pas quelle personne utilise l'écran.
+
+### 6.7 Utiliser MySQL
 
 MySQL est gratuit, très répandu et facile à installer, seul ou avec XAMPP, qui fournit MariaDB, un système compatible. Il prend en charge les clés étrangères, les contraintes `check`, les vues et les déclencheurs dont le projet a besoin.
 
@@ -167,7 +194,7 @@ Il faut MySQL 8.0.16 ou une version plus récente : les versions antérieures ac
 
 Certaines notations du cours n'existent pas dans MySQL et ont été adaptées. C'est le cas de `create domain`, remplacé par un type et une contrainte `check` sur la colonne, et de `create dbspace`.
 
-### 6.7 Conventions
+### 6.8 Conventions
 
 - Schémas présentés dans la notation du cours : `id:` pour l'identifiant primaire, `id':` pour un identifiant secondaire, `ref:` pour une clé étrangère, `[0-1]` pour un attribut facultatif, cardinalités `0-1`, `1-1` et `0-N`.
 - Noms SQL en majuscules, sans accent ni espace.
@@ -183,3 +210,4 @@ Le travail suit l'ordre du cours. Chaque étape s'appuie sur la précédente.
 | 2. Modèle conceptuel | Entités, attributs, associations, cardinalités | Modèle Entité-association ; Élaboration d'un schéma conceptuel | MCD et dictionnaire des données |
 | 3. Modèles logique et physique | Tables, clés, normalisation, index, contraintes | Production du schéma ; SQL DDL | MLD, MPD et scripts de création |
 | 4. Données et requêtes | Jeu d'essai, requêtes du restaurant, tests des règles | SQL DML (1) et (2) | Scripts exécutés et vérifiés |
+| 5. Application | Connexion et une interface par rôle | Hors cours | Application reliée à la base |

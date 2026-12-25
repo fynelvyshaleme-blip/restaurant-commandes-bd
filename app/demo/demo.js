@@ -2,11 +2,43 @@
 // Il imite en JavaScript les règles que MySQL contrôle dans la vraie version.
 // Les données restent dans le navigateur de la personne qui essaie.
 const SOURCE = 'Données gardées dans votre navigateur';
-const CLE = 'demo-restaurant-1';
+const CLE = 'demo-restaurant-2';
 
-let base;
-try { base = JSON.parse(localStorage.getItem(CLE)); } catch (e) { /* stockage indisponible */ }
-base = base || JSON.parse(JSON.stringify(DEPART));
+// Comptes proposés sur la page de connexion
+const MOTDEPASSE_TEST = 'Resto-2026';
+const COMPTES_TEST = [
+  ['serveur', 'Prend les commandes des tables'],
+  ['cuisinier', 'Prépare les plats et voit le stock'],
+  ['caissier', 'Encaisse et remet les commandes'],
+  ['livreur1', 'Voit ses livraisons'],
+  ['gerant', 'Voit tout et gère les comptes'],
+];
+
+// Simple codage pour ne pas garder le mot de passe lisible dans le navigateur.
+// Ce n'est pas une protection : la vraie version utilise password_hash en PHP.
+function coder(texte) {
+  let n = 5381;
+  for (const c of texte) n = (n * 33 + c.codePointAt(0)) % 4294967291;
+  return n.toString(36);
+}
+
+const depart = () => {
+  const b = JSON.parse(JSON.stringify(DEPART));
+  for (const c of b.comptes) c.code = coder(MOTDEPASSE_TEST);
+  return b;
+};
+let base = depart();
+let session = null; // numéro du compte connecté
+try { session = Number(sessionStorage.getItem(CLE)) || null; } catch (e) { /* stockage indisponible */ }
+
+// Relire à chaque fois permet d'ouvrir deux onglets avec deux rôles
+function relire() {
+  try { base = JSON.parse(localStorage.getItem(CLE)) || depart(); } catch (e) { /* stockage indisponible */ }
+}
+function garderSession(num) {
+  session = num;
+  try { if (num) sessionStorage.setItem(CLE, num); else sessionStorage.removeItem(CLE); } catch (e) { /* rien */ }
+}
 
 function maintenant() {
   const d = new Date();
@@ -16,7 +48,7 @@ const cherche = (b, table, num) => b[table].find((x) => x.num === Number(num));
 const refuser = (texte) => { throw new Error(texte); };
 const suivant = (liste) => Math.max(0, ...liste.map((x) => x.num)) + 1;
 
-function lire(b) {
+function lire(b, moi) {
   const d = JSON.parse(JSON.stringify(b));
   for (const c of d.commandes) {
     c.montant = c.lignes.reduce((s, l) => s + l.qte * l.prix, c.frais);
@@ -42,7 +74,60 @@ function lire(b) {
   d.clients.sort(nom);
   d.ingredients.sort(nom);
   d.livreurs.sort(nom);
+  for (const l of d.livreurs) {
+    const c = b.comptes.find((x) => x.livreur === l.num);
+    l.actif = c ? c.actif : 1;
+  }
+  d.compte = moi;
+  d.comptes = d.comptes.map((c) => ({ ...c, nom: nomCompte(b, c), code: undefined }));
+  return filtrer(d, moi);
+}
+
+// Le nom d'un livreur se trouve dans la table des livreurs
+const nomCompte = (b, c) => (c.livreur ? cherche(b, 'livreurs', c.livreur).nom : c.nom);
+
+// Chaque rôle ne reçoit que les données dont il a besoin
+function filtrer(d, moi) {
+  if (moi.role === 'GERANT') return d;
+  d.comptes = [];
+  d.ventes = null;
+  if (moi.role !== 'CUISINIER') d.ingredients = [];
+  if (moi.role === 'CAISSIER') return d;
+  const finie = (c) => c.etat === 'TERMINEE' || c.etat === 'ANNULEE';
+  d.commandes = d.commandes.filter({
+    SERVEUR: (c) => c.type === 'SUR_PLACE' && !finie(c),
+    CUISINIER: (c) => c.etat === 'ENREGISTREE' || c.etat === 'EN_PREPARATION',
+    LIVREUR: (c) => c.livreur === moi.livreur && !finie(c),
+  }[moi.role]);
+  if (moi.role !== 'LIVREUR') {
+    for (const c of d.commandes) {
+      c.client = c.adresse = c.livreur = null;
+      if (moi.role === 'CUISINIER') c.montant = c.frais = c.paiement = null;
+    }
+  }
+  d.clients = d.clients.filter((x) => d.commandes.some((c) => c.client === x.num));
+  d.adresses = d.adresses.filter((x) => d.commandes.some((c) => c.adresse === x.num));
+  d.livreurs = [];
   return d;
+}
+
+// RG30 : ce que chaque rôle peut faire. Le gérant peut tout faire.
+function verifierDroit(b, moi, action, d) {
+  if (moi.role === 'GERANT' || action === 'motdepasse') return;
+  const c = (action === 'payer' || action === 'avancer') ? cherche(b, 'commandes', d.num) : {};
+  const avance = (...etats) => action === 'avancer' && etats.includes(d.etat);
+  const permis = {
+    SERVEUR: () => (action === 'commander' && d.type === 'SUR_PLACE' && !d.paiement) || (c.type === 'SUR_PLACE' && avance('TERMINEE', 'ANNULEE')),
+    CAISSIER: () => ['commander', 'payer', 'livreur', 'client', 'adresse'].includes(action) || avance('ANNULEE') || (['A_EMPORTER', 'A_L_AVANCE'].includes(c.type) && avance('TERMINEE')),
+    CUISINIER: () => avance('EN_PREPARATION', 'PRETE'),
+    LIVREUR: () => c.livreur === moi.livreur && (action === 'payer' || avance('EN_LIVRAISON', 'TERMINEE')),
+  }[moi.role]();
+  if (!permis) refuser('RG30 : votre rôle ne permet pas cette opération');
+}
+
+function codeValide(motdepasse) {
+  if (motdepasse.length < 8 || motdepasse.length > 72) refuser('Le mot de passe doit avoir de 8 à 72 caractères');
+  return coder(motdepasse);
 }
 
 const etatDe = (c) => (c.suivi.length ? c.suivi[c.suivi.length - 1].etat : 'ENREGISTREE');
@@ -136,16 +221,63 @@ const ACTIONS = {
     if (!(Number(d.prix) > 0)) refuser('RG04 : le prix doit être supérieur à zéro');
     Object.assign(cherche(b, 'articles', d.num), { prix: Math.round(Number(d.prix)), aumenu: d.aumenu ? 1 : 0 });
   },
+  motdepasse(b, d) {
+    const c = cherche(b, 'comptes', session);
+    if (c.code !== coder(d.ancien)) refuser('Le mot de passe actuel est incorrect');
+    c.code = codeValide(d.nouveau);
+  },
+  compte(b, d) {
+    const identifiant = d.identifiant.trim().toLowerCase();
+    if (!d.nom.trim()) refuser('Une information obligatoire est vide');
+    let livreur = null;
+    if (d.role === 'LIVREUR') {
+      const telephone = d.telephone.replace(/ /g, '');
+      if (!/^[+]?[0-9]{8,15}$/.test(telephone)) refuser('Le téléphone doit contenir de 8 à 15 chiffres');
+      if (b.livreurs.some((l) => l.telephone === telephone)) refuser('Ce numéro de téléphone est déjà utilisé par un livreur');
+      livreur = suivant(b.livreurs);
+      b.livreurs.push({ num: livreur, nom: d.nom.trim(), telephone });
+    }
+    const code = codeValide(d.motdepasse);
+    if (!/^[a-z0-9.]{3,30}$/.test(identifiant)) refuser("RG25 : l'identifiant doit avoir de 3 à 30 lettres sans accent, chiffres ou points");
+    if (b.comptes.some((c) => c.identifiant === identifiant)) refuser('RG25 : cet identifiant est déjà utilisé');
+    const num = suivant(b.comptes);
+    b.comptes.push({ num, identifiant, nom: livreur ? null : d.nom.trim(), role: d.role, actif: 1, livreur, code });
+    return num;
+  },
+  compte_actif(b, d) {
+    if (Number(d.num) === session) refuser('Vous ne pouvez pas désactiver votre propre compte');
+    cherche(b, 'comptes', d.num).actif = d.actif ? 1 : 0;
+  },
+  compte_motdepasse(b, d) {
+    cherche(b, 'comptes', d.num).code = codeValide(d.nouveau);
+  },
 };
 
 async function api(action, donnees) {
-  if (!action) return { donnees: lire(base) };
+  relire();
+  if (action === 'deconnexion') garderSession(null);
+  if (action === 'connexion') {
+    const c = base.comptes.find((x) => x.identifiant === donnees.identifiant.trim().toLowerCase());
+    if (!c || !c.actif || c.code !== coder(donnees.motdepasse)) refuser('Identifiant ou mot de passe incorrect');
+    garderSession(c.num);
+  }
+  const compte = base.comptes.find((x) => x.num === session && x.actif);
+  if (!compte) {
+    const e = new Error('Connectez-vous pour continuer');
+    e.connexion = true;
+    throw e;
+  }
+  const { num: n, identifiant, role, livreur } = compte;
+  const moi = { num: n, nom: nomCompte(base, compte), identifiant, role, livreur };
+  if (!action || action === 'connexion') return { donnees: lire(base, moi) };
+
   // On travaille sur une copie : une opération refusée ne change rien
   const copie = JSON.parse(JSON.stringify(base));
+  verifierDroit(copie, moi, action, donnees);
   const num = ACTIONS[action](copie, donnees);
   base = copie;
   try { localStorage.setItem(CLE, JSON.stringify(base)); } catch (e) { /* stockage indisponible */ }
-  return { num, donnees: lire(base) };
+  return { num, donnees: lire(base, moi) };
 }
 
 {
@@ -159,7 +291,7 @@ async function api(action, donnees) {
   b.textContent = 'Revenir aux données de départ';
   b.onclick = () => {
     try { localStorage.removeItem(CLE); localStorage.removeItem('brouillon'); } catch (e) { /* rien */ }
-    base = JSON.parse(JSON.stringify(DEPART));
+    garderSession(null);
     location.reload();
   };
   document.querySelector('footer').append(b);

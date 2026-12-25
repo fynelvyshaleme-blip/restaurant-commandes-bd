@@ -208,6 +208,30 @@ insert into DETAIL (NUMCOMMANDE, NUMARTICLE, QUANTITE) values (@N, 1, 50);
 call DOIT_REFUSER('RG08', 'Préparation refusée si le stock est insuffisant',
     concat("insert into SUIVI (NUMCOMMANDE, ETAT) values (", @N, ", 'EN_PREPARATION')"), 'RG08');
 
+-- Comptes du personnel
+call DOIT_REFUSER('RG25', 'Deux comptes avec le même identifiant',
+    'insert into COMPTE (IDENTIFIANT, MOTDEPASSE, NOM, ROLE) values ("gerant", repeat("x", 60), "X", "SERVEUR")',
+    'un_compte_identifiant');
+call DOIT_REFUSER('RG26', 'Mot de passe enregistré en clair',
+    'insert into COMPTE (IDENTIFIANT, MOTDEPASSE, NOM, ROLE) values ("test", "Resto-2026", "X", "SERVEUR")',
+    'ck_compte_motdepasse');
+call DOIT_ETRE_VRAI('RG26', 'Même mot de passe, mais empreintes différentes',
+    (select count(distinct MOTDEPASSE) = count(*) from COMPTE));
+call DOIT_REFUSER('RG27', 'Rôle inconnu',
+    'insert into COMPTE (IDENTIFIANT, MOTDEPASSE, NOM, ROLE) values ("test", repeat("x", 60), "X", "PATRON")',
+    'ck_compte_role');
+call DOIT_REFUSER('RG28', 'Compte de livreur sans livreur',
+    'insert into COMPTE (IDENTIFIANT, MOTDEPASSE, NOM, ROLE) values ("test", repeat("x", 60), "X", "LIVREUR")',
+    'ck_compte_livreur');
+call DOIT_REFUSER('RG28', 'Compte de serveur relié à un livreur',
+    'update COMPTE set ROLE = "SERVEUR" where IDENTIFIANT = "livreur1"',
+    'ck_compte_livreur');
+call DOIT_REFUSER('RG28', 'Deux comptes pour le même livreur',
+    'insert into COMPTE (IDENTIFIANT, MOTDEPASSE, ROLE, NUMLIVREUR) values ("test", repeat("x", 60), "LIVREUR", 1)',
+    'un_compte_livreur');
+call DOIT_REFUSER('RG28', 'Supprimer un livreur qui a un compte',
+    'delete from LIVREUR where NUMLIVREUR = 3', 'fk_compte_livreur');
+
 select NUMTEST, REGLE, TEST, VERDICT from RESULTAT order by NUMTEST;
 
 select count(*)                       as TESTS,

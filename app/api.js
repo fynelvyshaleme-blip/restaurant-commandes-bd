@@ -8,11 +8,15 @@ async function api(action, donnees) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(donnees),
-    } : {});
+    } : { cache: 'no-store' });
     reponse = await reponse.json();
   } catch (e) {
     throw new Error("Le serveur ne répond pas. Ouvrez cette page avec Apache, par exemple http://localhost/restaurant/");
   }
-  if (reponse.erreur) throw new Error(reponse.erreur);
+  if (reponse.erreur) {
+    const e = new Error(reponse.erreur);
+    e.connexion = reponse.connexion; // vrai si personne n'est connecté
+    throw e;
+  }
   return reponse;
 }

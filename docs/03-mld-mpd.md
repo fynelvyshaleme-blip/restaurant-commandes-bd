@@ -16,6 +16,8 @@ Le schéma de la base est produit en trois phases, comme dans le cours : traduct
 
 Pour une association 1:1, la clé étrangère est placée du côté `1-1`. Placée dans COMMANDE, elle serait vide pour toutes les commandes non payées ou non livrées.
 
+L'association entre COMPTE et LIVREUR est facultative des deux côtés. La clé est placée dans COMPTE : la règle RG28 porte alors sur une seule ligne, et un simple `check` la contrôle.
+
 ## 2. Modèle logique de données
 
 La clé primaire est en **gras**, les clés étrangères sont suivies de `#`. `[0-1]` signale une colonne facultative.
@@ -31,10 +33,11 @@ La clé primaire est en **gras**, les clés étrangères sont suivies de `#`. `[
 - PAIEMENT (**NUMPAIEMENT**, DATEPAIEMENT, MODEPAIEMENT, NUMCOMMANDE#)
 - LIVREUR (**NUMLIVREUR**, NOM, TELEPHONE)
 - LIVRAISON (**NUMCOMMANDE#**, FRAIS, NUMADRESSE#, NUMLIVREUR#[0-1])
+- COMPTE (**NUMCOMPTE**, IDENTIFIANT, MOTDEPASSE, NOM[0-1], ROLE, ACTIF, NUMLIVREUR#[0-1])
 
-Identifiants secondaires : CLIENT (TELEPHONE), ADRESSE (NUMCLIENT, LIBELLE), ARTICLE (NOM), INGREDIENT (NOM), PAIEMENT (NUMCOMMANDE), LIVREUR (TELEPHONE).
+Identifiants secondaires : CLIENT (TELEPHONE), ADRESSE (NUMCLIENT, LIBELLE), ARTICLE (NOM), INGREDIENT (NOM), PAIEMENT (NUMCOMMANDE), LIVREUR (TELEPHONE), COMPTE (IDENTIFIANT), COMPTE (NUMLIVREUR).
 
-Le schéma compte 11 tables et 11 clés étrangères, une par type d'associations du MCD.
+Le schéma compte 12 tables et 12 clés étrangères, une par type d'associations du MCD.
 
 ## 3. Normalisation
 
@@ -50,10 +53,11 @@ Le schéma compte 11 tables et 11 clés étrangères, une par type d'association
 
 Le cas de PRIXUNITAIRE mérite une explication. Si c'était le prix *actuel* de l'article, il dépendrait de NUMARTICLE seul et la deuxième forme normale serait violée. Il s'agit du prix *appliqué* dans une commande donnée : il dépend donc bien des deux colonnes.
 
-**Troisième forme normale.** Aucune colonne ne doit dépendre d'une colonne qui n'est pas une clé. Deux exemples :
+**Troisième forme normale.** Aucune colonne ne doit dépendre d'une colonne qui n'est pas une clé. Trois exemples :
 
 - dans LIVRAISON, enregistrer le nom du livreur créerait NUMLIVREUR → NOM. Ce nom reste donc dans LIVREUR ;
-- dans COMMANDE, enregistrer le téléphone du client créerait NUMCLIENT → TELEPHONE. Il reste dans CLIENT.
+- dans COMMANDE, enregistrer le téléphone du client créerait NUMCLIENT → TELEPHONE. Il reste dans CLIENT ;
+- dans COMPTE, répéter le nom d'un livreur créerait une redondance avec LIVREUR. NOM reste donc vide pour ces comptes, et un `check` l'impose.
 
 Dans ADRESSE, on ne retient pas QUARTIER → VILLE, car deux villes peuvent avoir un quartier du même nom.
 
@@ -81,7 +85,7 @@ Toutes les tables utilisent le moteur InnoDB, qui gère les clés étrangères e
 
 ### 4.2 Index
 
-Le cours conseille un index par identifiant et un par clé étrangère. InnoDB crée automatiquement les premiers. Pour les clés étrangères, un index existant suffit lorsque la clé en occupe le début : `(NUMCOMMANDE, NUMARTICLE)` permet déjà de chercher par `NUMCOMMANDE`. Il reste cinq index de clés étrangères. InnoDB les ajouterait lui-même, mais le script les crée avec un nom clair. Un sixième index porte sur la date de commande, souvent utilisée dans les recherches.
+Le cours conseille un index par identifiant et un par clé étrangère. InnoDB crée automatiquement les premiers. Pour les clés étrangères, un index existant suffit lorsque la clé en occupe le début : `(NUMCOMMANDE, NUMARTICLE)` permet déjà de chercher par `NUMCOMMANDE`. De même, `unique (NUMLIVREUR)` suffit dans COMPTE. Il reste cinq index de clés étrangères. InnoDB les ajouterait lui-même, mais le script les crée avec un nom clair. Un sixième index porte sur la date de commande, souvent utilisée dans les recherches.
 
 ### 4.3 Modes de suppression
 
@@ -123,6 +127,12 @@ Une règle est confiée au mécanisme le plus simple qui suffit : structure, pui
 | RG21 | Clé primaire de SUIVI, déclencheurs de SUIVI |
 | RG22, RG24 | Déclencheur de SUIVI |
 | RG23 | Déclencheurs de SUIVI et PAIEMENT |
+| RG25 | `unique (IDENTIFIANT)`, `check` |
+| RG26 | `check` sur la longueur de MOTDEPASSE ; empreinte calculée par l'application |
+| RG27 | `check` sur ROLE |
+| RG28 | `unique (NUMLIVREUR)`, clé étrangère, `check` |
+| RG29 | Colonne ACTIF, lue par l'application à chaque demande |
+| RG30 | Application (`api.php`) |
 
 ### Exemple de contrainte
 

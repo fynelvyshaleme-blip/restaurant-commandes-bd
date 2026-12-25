@@ -17,6 +17,7 @@ L'énoncé et les règles de gestion sont décomposés en propositions élément
 | Une livraison achemine une commande | Une commande a 0 ou 1 livraison ; une livraison achemine 1 commande | RG15 |
 | Une livraison se fait vers une adresse | Une livraison va à 1 adresse ; une adresse reçoit 0 à N livraisons | RG16 |
 | Une livraison est confiée à un livreur | Une livraison a 0 ou 1 livreur ; un livreur en fait 0 à N | RG17 |
+| Un compte appartient à un livreur | Un compte a 0 ou 1 livreur ; un livreur a 0 ou 1 compte | RG28 |
 
 ## 2. Transformations nécessaires
 
@@ -51,15 +52,16 @@ La notation `[0-1]` signale un attribut facultatif. `id:` désigne l'identifiant
 | achemine | COMMANDE, LIVRAISON | 0-1, 1-1 | 1:1 |
 | vers | ADRESSE, LIVRAISON | 0-N, 1-1 | 1:N |
 | confiée à | LIVREUR, LIVRAISON | 0-N, 0-1 | 1:N |
+| appartient à | COMPTE, LIVREUR | 0-1, 0-1 | 1:1 |
 
 Le cours n'admet pas la cardinalité `1-N`. Le fait qu'une commande comporte *au moins* un article (RG11), ou qu'un article ait *au moins* un ingrédient (RG06), est donc exprimé par une contrainte additionnelle.
 
 ## 5. Identifiants
 
-- **Identifiants simples.** CLIENT, ADRESSE, ARTICLE, INGREDIENT, COMMANDE, PAIEMENT et LIVREUR ont un numéro propre, stable et court. Un nom peut changer ou être partagé.
+- **Identifiants simples.** CLIENT, ADRESSE, ARTICLE, INGREDIENT, COMMANDE, PAIEMENT, LIVREUR et COMPTE ont un numéro propre, stable et court. Un nom peut changer ou être partagé.
 - **Identifiants hybrides.** DETAIL est identifié par sa commande et son article : un article n'apparaît qu'une fois par commande. COMPOSITION est identifiée par son article et son ingrédient. SUIVI est identifié par sa commande et l'état atteint.
 - **Identifiant implicite.** Une commande a au plus une livraison : la commande suffit donc à identifier la LIVRAISON. Selon le cours, un tel identifiant ne se déclare pas dans le schéma.
-- **Identifiants secondaires.** Le téléphone d'un client ou d'un livreur, le nom d'un article ou d'un ingrédient, et le libellé d'une adresse pour un client donné sont également uniques.
+- **Identifiants secondaires.** Le téléphone d'un client ou d'un livreur, le nom d'un article ou d'un ingrédient, l'identifiant d'un compte, et le libellé d'une adresse pour un client donné sont également uniques.
 
 ## 6. Contraintes additionnelles
 
@@ -75,6 +77,7 @@ Certaines règles ne peuvent pas s'exprimer par un identifiant, un attribut obli
 | RG16 | L'adresse de la livraison appartient au client de la commande |
 | RG08 | La quantité nécessaire ne dépasse pas QteStock au début de la préparation |
 | RG21 à RG24 | Les états se suivent dans l'ordre prévu |
+| RG28 | Le compte est relié à un livreur si et seulement si Rôle vaut « livreur » ; son Nom est alors absent, car il se trouve déjà dans LIVREUR |
 
 ## 7. Dictionnaire des données
 
@@ -116,6 +119,12 @@ O = obligatoire, F = facultatif.
 | LIVRAISON | Frais | Frais facturés au client | entier ≥ 0 | O |
 | LIVREUR | NumLivreur | Numéro du livreur | entier | O |
 | | Nom, Téléphone | Identité et contact | texte ; chiffres | O |
+| COMPTE | NumCompte | Numéro du compte | entier | O |
+| | Identifiant | Nom saisi à la connexion | 3 à 30 lettres, chiffres ou points | O |
+| | MotDePasse | Empreinte du mot de passe, jamais le mot de passe | texte (255) | O |
+| | Nom | Identité, sauf pour un livreur | texte (60) | F |
+| | Rôle | Gérant, serveur, caissier, cuisinier, livreur | liste | O |
+| | Actif | Faux si le compte est désactivé | booléen | O |
 
 L'état « enregistrée » n'apparaît pas dans SUIVI. C'est l'état d'une commande qui n'a encore connu aucun changement, et sa date est DateCommande.
 

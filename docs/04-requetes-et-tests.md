@@ -4,7 +4,7 @@ Tous les résultats de ce document proviennent de l'exécution réelle des scrip
 
 ## 1. Jeu d'essai
 
-Le script [`sql/03_donnees.sql`](../sql/03_donnees.sql) charge des données fictives : 8 clients, 6 adresses, 13 articles, 15 ingrédients, 16 commandes, 49 lignes de détail, 12 paiements, 6 livraisons et 3 livreurs. Elles sont choisies pour couvrir les cas utiles :
+Le script [`sql/03_donnees.sql`](../sql/03_donnees.sql) charge des données fictives : 8 clients, 6 adresses, 13 articles, 15 ingrédients, 16 commandes, 49 lignes de détail, 12 paiements, 6 livraisons, 3 livreurs et 7 comptes. Elles sont choisies pour couvrir les cas utiles :
 
 - les quatre types de commandes et tous les états ;
 - une commande annulée, trois commandes non payées et une livraison sans livreur désigné ;
@@ -620,7 +620,7 @@ order by MINUTES, C.TYPECOMMANDE;
 
 Une règle n'est réellement garantie que si la base refuse ce qui la viole. Le script [`sql/05_tests.sql`](../sql/05_tests.sql) tente des opérations interdites et vérifie que chacune est rejetée *pour la bonne raison*. Il vérifie aussi que les opérations permises donnent le résultat attendu.
 
-**Résultat : 54 tests réussis sur 54, et les 24 règles sont couvertes.** Le script se termine par `rollback` et laisse les données inchangées.
+**Résultat : 62 tests réussis sur 62. Ils couvrent les 28 règles contrôlées par la base.** Les règles RG29 et RG30 relèvent de l'application et sont vérifiées dans [le document 6](06-application.md). Le script se termine par `rollback` et laisse les données inchangées.
 
 | N° | Règle | Test | Verdict |
 |---:|---|---|---|
@@ -678,6 +678,14 @@ Une règle n'est réellement garantie que si la base refuse ce qui la viole. Le 
 | 52 | RG08 | L'enregistrement ne touche pas au stock | OK |
 | 53 | RG08 | La préparation retire 3 x 150 g de riz | OK |
 | 54 | RG08 | Préparation refusée si le stock est insuffisant | OK |
+| 55 | RG25 | Deux comptes avec le même identifiant | OK |
+| 56 | RG26 | Mot de passe enregistré en clair | OK |
+| 57 | RG26 | Même mot de passe, mais empreintes différentes | OK |
+| 58 | RG27 | Rôle inconnu | OK |
+| 59 | RG28 | Compte de livreur sans livreur | OK |
+| 60 | RG28 | Compte de serveur relié à un livreur | OK |
+| 61 | RG28 | Deux comptes pour le même livreur | OK |
+| 62 | RG28 | Supprimer un livreur qui a un compte | OK |
 
 ## 7. Limites de la solution
 

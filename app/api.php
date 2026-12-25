@@ -1,8 +1,9 @@
 <?php
 // Lien entre les écrans et la base MySQL.
-//   GET  api.php                 : renvoie toutes les données affichées
+//   GET  api.php                 : renvoie les données utiles au rôle connecté
 //   POST api.php?action=payer    : exécute une opération, puis renvoie les données
-// Les règles de gestion ne sont pas réécrites ici : c'est la base qui
+// Ce fichier vérifie qui est connecté et ce que son rôle permet (RG29, RG30).
+// Les autres règles de gestion ne sont pas réécrites ici : c'est la base qui
 // accepte ou refuse, et son message est affiché à l'écran.
 
 header('Content-Type: application/json; charset=utf-8');
@@ -35,7 +36,7 @@ function nombres($lignes, $colonnes)
     return $lignes;
 }
 
-function lire_tout($bd)
+function lire_tout($bd, $moi)
 {
     $commandes = nombres(lignes($bd, "
         select C.NUMCOMMANDE as num, C.DATECOMMANDE as date, C.TYPECOMMANDE as type,
@@ -78,7 +79,8 @@ function lire_tout($bd)
         $parNum[$s['commande']]['suivi'][] = $s;
     }
 
-    return [
+    return filtrer([
+        'compte' => $moi,
         'commandes' => array_values($parNum),
         'articles' => nombres(lignes($bd, "
             select A.NUMARTICLE as num, A.NOM as nom, A.CATEGORIE as categorie,
@@ -99,9 +101,19 @@ function lire_tout($bd)
                    QUARTIER as quartier, VILLE as ville, INDICATIONS as indications
             from   ADRESSE order by NUMADRESSE"), ['num', 'client']),
         'livreurs' => nombres(lignes($bd, "
-            select NUMLIVREUR as num, NOM as nom, TELEPHONE as telephone
-            from   LIVREUR order by NOM"), ['num']),
-        'ventes' => [
+            select L.NUMLIVREUR as num, L.NOM as nom, L.TELEPHONE as telephone,
+                   coalesce(C.ACTIF, 1) as actif
+            from   LIVREUR L
+                   left join COMPTE C on C.NUMLIVREUR = L.NUMLIVREUR
+            order by L.NOM"), ['num', 'actif']),
+        // Les empreintes des mots de passe ne quittent jamais le serveur
+        'comptes' => $moi['role'] !== 'GERANT' ? [] : nombres(lignes($bd, "
+            select C.NUMCOMPTE as num, C.IDENTIFIANT as identifiant,
+                   coalesce(C.NOM, L.NOM) as nom, C.ROLE as role, C.ACTIF as actif
+            from   COMPTE C
+                   left join LIVREUR L on L.NUMLIVREUR = C.NUMLIVREUR
+            order by C.NUMCOMPTE"), ['num', 'actif']),
+        'ventes' => $moi['role'] !== 'GERANT' ? null : [
             'jours' => nombres(lignes($bd, "
                 select cast(P.DATEPAIEMENT as date) as nom, sum(M.MONTANTTOTAL) as valeur
                 from   PAIEMENT P
@@ -119,7 +131,147 @@ function lire_tout($bd)
                        join PAIEMENT P on P.NUMCOMMANDE = D.NUMCOMMANDE
                 group by A.NUMARTICLE, A.NOM order by valeur desc, nom limit 8"), ['valeur']),
         ],
-    ];
+    ], $moi);
+}
+
+// Chaque rôle ne reçoit que les données dont il a besoin
+function filtrer($d, $moi)
+{
+    $role = $moi['role'];
+    if ($role === 'GERANT') {
+        return $d;
+    }
+    if ($role !== 'CUISINIER') {
+        $d['ingredients'] = [];
+    }
+    if ($role === 'CAISSIER') {
+        return $d;
+    }
+
+    // Serveur, cuisinier et livreur : seulement les commandes en cours qui les concernent
+    $d['commandes'] = array_values(array_filter($d['commandes'], function ($c) use ($moi) {
+        switch ($moi['role']) {
+            case 'SERVEUR':
+                return $c['type'] === 'SUR_PLACE' && !in_array($c['etat'], ['TERMINEE', 'ANNULEE']);
+            case 'CUISINIER':
+                return in_array($c['etat'], ['ENREGISTREE', 'EN_PREPARATION']);
+            default:
+                return $c['livreur'] === $moi['livreur'] && !in_array($c['etat'], ['TERMINEE', 'ANNULEE']);
+        }
+    }));
+    $clients = [];
+    $adresses = [];
+    if ($role === 'LIVREUR') {
+        $clients = array_column($d['commandes'], 'client');
+        $adresses = array_column($d['commandes'], 'adresse');
+    } else {
+        foreach ($d['commandes'] as &$c) {
+            $c['client'] = $c['adresse'] = $c['livreur'] = null;
+            if ($role === 'CUISINIER') {
+                $c['montant'] = $c['frais'] = $c['paiement'] = null;
+            }
+        }
+        unset($c);
+    }
+    $d['clients'] = array_values(array_filter($d['clients'], function ($c) use ($clients) {
+        return in_array($c['num'], $clients, true);
+    }));
+    $d['adresses'] = array_values(array_filter($d['adresses'], function ($a) use ($adresses) {
+        return in_array($a['num'], $adresses, true);
+    }));
+    $d['livreurs'] = [];
+    return $d;
+}
+
+// ---------------------------------------------------------------------
+// Comptes et droits
+// ---------------------------------------------------------------------
+class NonConnecte extends RuntimeException
+{
+}
+
+// Compte connecté, relu à chaque demande : un compte désactivé perd l'accès aussitôt
+function compte_connecte($bd, $num)
+{
+    $q = $bd->prepare('
+        select C.NUMCOMPTE as num, coalesce(C.NOM, L.NOM) as nom, C.IDENTIFIANT as identifiant,
+               C.ROLE as role, C.NUMLIVREUR as livreur
+        from   COMPTE C
+               left join LIVREUR L on L.NUMLIVREUR = C.NUMLIVREUR
+        where  C.NUMCOMPTE = ? and C.ACTIF = 1');
+    $q->execute([$num]);
+    $moi = $q->fetch();
+    if (!$moi) {
+        return null;
+    }
+    return nombres([$moi], ['num', 'livreur'])[0];
+}
+
+// Renvoie le numéro du compte si l'identifiant et le mot de passe sont bons
+function verifier_connexion($bd, $d)
+{
+    $q = $bd->prepare('select NUMCOMPTE, MOTDEPASSE from COMPTE where IDENTIFIANT = ? and ACTIF = 1');
+    $q->execute([strtolower((string) champ($d, 'identifiant'))]);
+    $compte = $q->fetch();
+    if (!$compte || !password_verify(secret($d, 'motdepasse'), $compte['MOTDEPASSE'])) {
+        sleep(1); // ralentit les essais répétés
+        throw new RuntimeException('Identifiant ou mot de passe incorrect');
+    }
+    return (int) $compte['NUMCOMPTE'];
+}
+
+// Un mot de passe est lu tel quel, sans retirer les espaces
+function secret($d, $nom)
+{
+    return isset($d[$nom]) && is_string($d[$nom]) ? $d[$nom] : '';
+}
+
+function empreinte($motdepasse)
+{
+    if (strlen($motdepasse) < 8 || strlen($motdepasse) > 72) {
+        throw new RuntimeException('Le mot de passe doit avoir de 8 à 72 caractères');
+    }
+    return password_hash($motdepasse, PASSWORD_BCRYPT);
+}
+
+// RG30 : ce que chaque rôle peut faire. Le gérant peut tout faire.
+function verifier_droit($bd, $moi, $action, $d)
+{
+    $role = $moi['role'];
+    if ($role === 'GERANT' || $action === 'motdepasse') {
+        return;
+    }
+    $c = ['TYPECOMMANDE' => null, 'NUMLIVREUR' => null];
+    if (in_array($action, ['payer', 'avancer'])) {
+        $q = $bd->prepare('
+            select C.TYPECOMMANDE, L.NUMLIVREUR
+            from   COMMANDE C
+                   left join LIVRAISON L on L.NUMCOMMANDE = C.NUMCOMMANDE
+            where  C.NUMCOMMANDE = ?');
+        $q->execute([champ($d, 'num')]);
+        $c = $q->fetch() ?: $c;
+    }
+    $surPlace = $c['TYPECOMMANDE'] === 'SUR_PLACE';
+    $etat = champ($d, 'etat');
+    $permis = false;
+
+    if ($role === 'SERVEUR') {
+        $permis = ($action === 'commander' && champ($d, 'type') === 'SUR_PLACE' && champ($d, 'paiement') === null)
+            || ($action === 'avancer' && $surPlace && in_array($etat, ['TERMINEE', 'ANNULEE'], true));
+    } elseif ($role === 'CAISSIER') {
+        $permis = in_array($action, ['commander', 'payer', 'livreur', 'client', 'adresse'])
+            || ($action === 'avancer' && ($etat === 'ANNULEE'
+                || ($etat === 'TERMINEE' && in_array($c['TYPECOMMANDE'], ['A_EMPORTER', 'A_L_AVANCE'], true))));
+    } elseif ($role === 'CUISINIER') {
+        $permis = $action === 'avancer' && in_array($etat, ['EN_PREPARATION', 'PRETE'], true);
+    } elseif ($role === 'LIVREUR') {
+        $permis = $c['NUMLIVREUR'] !== null && (int) $c['NUMLIVREUR'] === $moi['livreur']
+            && ($action === 'payer'
+                || ($action === 'avancer' && in_array($etat, ['EN_LIVRAISON', 'TERMINEE'], true)));
+    }
+    if (!$permis) {
+        throw new RuntimeException('RG30 : votre rôle ne permet pas cette opération');
+    }
 }
 
 // ---------------------------------------------------------------------
@@ -142,7 +294,7 @@ function champ($d, $nom)
     return $v === '' ? null : $v;
 }
 
-function agir($bd, $action, $d)
+function agir($bd, $action, $d, $moi)
 {
     switch ($action) {
         case 'commander':
@@ -214,6 +366,47 @@ function agir($bd, $action, $d)
             executer($bd, 'update ARTICLE set PRIX = ?, AUMENU = ? where NUMARTICLE = ?',
                 [champ($d, 'prix'), champ($d, 'aumenu') ? 1 : 0, champ($d, 'num')]);
             return null;
+
+        case 'motdepasse':
+            $q = $bd->prepare('select MOTDEPASSE from COMPTE where NUMCOMPTE = ?');
+            $q->execute([$moi['num']]);
+            if (!password_verify(secret($d, 'ancien'), $q->fetchColumn())) {
+                throw new RuntimeException('Le mot de passe actuel est incorrect');
+            }
+            executer($bd, 'update COMPTE set MOTDEPASSE = ? where NUMCOMPTE = ?',
+                [empreinte(secret($d, 'nouveau')), $moi['num']]);
+            return null;
+
+        case 'compte':
+            $livreur = null;
+            $nom = champ($d, 'nom');
+            if (champ($d, 'role') === 'LIVREUR') {
+                executer($bd, 'insert into LIVREUR (NOM, TELEPHONE) values (?, ?)',
+                    [$nom, str_replace(' ', '', (string) champ($d, 'telephone'))]);
+                $livreur = (int) $bd->lastInsertId();
+                $nom = null;
+            } elseif ($nom === null) {
+                throw new RuntimeException('Une information obligatoire est vide');
+            }
+            executer($bd, 'insert into COMPTE (IDENTIFIANT, MOTDEPASSE, NOM, ROLE, NUMLIVREUR)
+                           values (?, ?, ?, ?, ?)',
+                [strtolower((string) champ($d, 'identifiant')), empreinte(secret($d, 'motdepasse')),
+                 $nom, champ($d, 'role'), $livreur]);
+            return (int) $bd->lastInsertId();
+
+        case 'compte_actif':
+            // Le gérant connecté reste actif : il y a donc toujours un gérant
+            if ((int) champ($d, 'num') === $moi['num']) {
+                throw new RuntimeException('Vous ne pouvez pas désactiver votre propre compte');
+            }
+            executer($bd, 'update COMPTE set ACTIF = ? where NUMCOMPTE = ?',
+                [champ($d, 'actif') ? 1 : 0, champ($d, 'num')]);
+            return null;
+
+        case 'compte_motdepasse':
+            executer($bd, 'update COMPTE set MOTDEPASSE = ? where NUMCOMPTE = ?',
+                [empreinte(secret($d, 'nouveau')), champ($d, 'num')]);
+            return null;
     }
     throw new RuntimeException('Action inconnue');
 }
@@ -241,6 +434,11 @@ function message_erreur($e)
         'CK_LIVRAISON_FRAIS'    => 'RG17 : les frais ne peuvent pas être négatifs',
         'UN_PAIEMENT_COMMANDE'  => 'RG18 : cette commande est déjà payée',
         'CK_PAIEMENT_MODE'      => 'RG19 : mode de paiement inconnu',
+        'UN_COMPTE_IDENTIFIANT' => 'RG25 : cet identifiant est déjà utilisé',
+        'CK_COMPTE_IDENTIFIANT' => 'RG25 : l\'identifiant doit avoir de 3 à 30 lettres sans accent, chiffres ou points',
+        'CK_COMPTE_ROLE'        => 'RG27 : rôle inconnu',
+        'UN_LIVREUR_TEL'        => 'Ce numéro de téléphone est déjà utilisé par un livreur',
+        'CK_LIVREUR_TEL'        => 'Le téléphone doit contenir de 8 à 15 chiffres',
     ];
     foreach ($contraintes as $nom => $message) {
         if (stripos($texte, $nom) !== false) {
@@ -271,30 +469,62 @@ try {
         . 'que les scripts SQL ont été exécutés et que app/config.php est correct.'], 503);
 }
 
-if ($_SERVER['REQUEST_METHOD'] === 'GET') {
-    repondre(['donnees' => lire_tout($bd)]);
-}
+// La session retient le compte connecté. Son cookie est inaccessible au JavaScript.
+session_name('RESTAURANT');
+session_start([
+    'cookie_httponly' => true,
+    'cookie_samesite' => 'Strict',
+    'use_strict_mode' => true,
+]);
+$action = $_GET['action'] ?? '';
+$lecture = $_SERVER['REQUEST_METHOD'] === 'GET';
 
 // Seules les requêtes envoyées par nos écrans (en JSON) sont acceptées
-if ($_SERVER['REQUEST_METHOD'] !== 'POST'
-    || strpos($_SERVER['CONTENT_TYPE'] ?? '', 'application/json') !== 0) {
+if (!$lecture && ($_SERVER['REQUEST_METHOD'] !== 'POST'
+    || strpos($_SERVER['CONTENT_TYPE'] ?? '', 'application/json') !== 0)) {
     repondre(['erreur' => 'Requête non acceptée'], 400);
 }
-$d = json_decode(file_get_contents('php://input'), true);
+$d = $lecture ? [] : json_decode(file_get_contents('php://input'), true);
+$d = is_array($d) ? $d : [];
+
 try {
+    if (!$lecture && $action === 'deconnexion') {
+        $_SESSION = [];
+        session_destroy();
+        throw new NonConnecte();
+    }
+    if (!$lecture && $action === 'connexion') {
+        $num = verifier_connexion($bd, $d);
+        session_regenerate_id(true);
+        $_SESSION['compte'] = $num;
+    }
+    $moi = isset($_SESSION['compte']) ? compte_connecte($bd, $_SESSION['compte']) : null;
+    session_write_close();
+    if (!$moi) {
+        throw new NonConnecte();
+    }
+    if ($lecture || $action === 'connexion') {
+        repondre(['donnees' => lire_tout($bd, $moi)]);
+    }
+
     // Une opération est enregistrée en entier, ou pas du tout
     $bd->beginTransaction();
-    $num = agir($bd, $_GET['action'] ?? '', is_array($d) ? $d : []);
+    verifier_droit($bd, $moi, $action, $d);
+    $num = agir($bd, $action, $d, $moi);
     $bd->commit();
-    repondre(['num' => $num, 'donnees' => lire_tout($bd)]);
-} catch (PDOException $e) {
+    repondre(['num' => $num, 'donnees' => lire_tout($bd, $moi)]);
+} catch (Exception $e) {
     if ($bd->inTransaction()) {
         $bd->rollBack();
     }
-    repondre(['erreur' => message_erreur($e)], 422);
-} catch (RuntimeException $e) {
-    if ($bd->inTransaction()) {
-        $bd->rollBack();
+    if ($e instanceof NonConnecte) {
+        repondre(['connexion' => true, 'erreur' => 'Connectez-vous pour continuer'], 401);
+    }
+    if ($e instanceof PDOException) {
+        if ($e->getCode() === '42S02') {
+            repondre(['erreur' => 'Une table est absente : exécutez de nouveau les scripts SQL 01, 02 et 03.'], 503);
+        }
+        repondre(['erreur' => message_erreur($e)], 422);
     }
     repondre(['erreur' => $e->getMessage()], 422);
 }

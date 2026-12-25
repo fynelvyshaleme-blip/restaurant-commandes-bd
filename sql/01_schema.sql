@@ -197,6 +197,39 @@ create table LIVRAISON (
 ) engine = InnoDB;
 
 -- ---------------------------------------------------------------------
+-- Comptes du personnel
+-- ---------------------------------------------------------------------
+create table COMPTE (
+    NUMCOMPTE   integer not null auto_increment,
+    IDENTIFIANT varchar(30)  not null,
+    MOTDEPASSE  varchar(255) not null,
+    NOM         varchar(60),
+    ROLE        varchar(10) collate utf8mb4_bin not null,
+    ACTIF       boolean      not null default true,
+    NUMLIVREUR  integer,
+    constraint PK_COMPTE             primary key (NUMCOMPTE),
+    -- RG25 : un identifiant différent pour chaque compte
+    constraint UN_COMPTE_IDENTIFIANT unique (IDENTIFIANT),
+    constraint CK_COMPTE_IDENTIFIANT check (IDENTIFIANT regexp '^[a-z0-9.]{3,30}$'),
+    -- RG26 : une empreinte a au moins 60 caractères, un mot de passe
+    -- écrit en clair est donc refusé
+    constraint CK_COMPTE_MOTDEPASSE  check (char_length(MOTDEPASSE) >= 60),
+    -- RG27 : cinq rôles
+    constraint CK_COMPTE_ROLE        check (ROLE in
+        ('GERANT', 'SERVEUR', 'CAISSIER', 'CUISINIER', 'LIVREUR')),
+    -- RG28 : un compte de livreur est relié à un livreur, et lui seul.
+    -- Le nom du livreur est déjà dans LIVREUR : il n'est pas répété ici.
+    constraint UN_COMPTE_LIVREUR     unique (NUMLIVREUR),
+    constraint FK_COMPTE_LIVREUR     foreign key (NUMLIVREUR)
+        references LIVREUR (NUMLIVREUR)
+        on delete no action on update no action,
+    constraint CK_COMPTE_LIVREUR     check (
+        (ROLE = 'LIVREUR') = (NUMLIVREUR is not null)),
+    constraint CK_COMPTE_NOM         check (
+        (NOM is null) = (NUMLIVREUR is not null))
+) engine = InnoDB;
+
+-- ---------------------------------------------------------------------
 -- Index
 -- InnoDB crée un index pour chaque clé primaire ou unique. Il en faut
 -- aussi un pour chaque clé étrangère qui n'est pas au début d'un de ces

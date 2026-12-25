@@ -73,6 +73,15 @@ const DEPART = {
     {"num": 1, "nom": "Kevin ESSONO", "telephone": "+24100000101"},
     {"num": 2, "nom": "Rodrigue MBA", "telephone": "+24100000102"},
   ],
+  "comptes": [
+    {"num": 1, "identifiant": "gerant", "nom": "Hélène MINTSA", "role": "GERANT", "actif": 1, "livreur": null},
+    {"num": 2, "identifiant": "serveur", "nom": "Yann BOUASSA", "role": "SERVEUR", "actif": 1, "livreur": null},
+    {"num": 3, "identifiant": "caissier", "nom": "Inès MOUELE", "role": "CAISSIER", "actif": 1, "livreur": null},
+    {"num": 4, "identifiant": "cuisinier", "nom": "Serge NDOUTOUME", "role": "CUISINIER", "actif": 1, "livreur": null},
+    {"num": 5, "identifiant": "livreur1", "nom": null, "role": "LIVREUR", "actif": 1, "livreur": 1},
+    {"num": 6, "identifiant": "livreur2", "nom": null, "role": "LIVREUR", "actif": 1, "livreur": 2},
+    {"num": 7, "identifiant": "livreur3", "nom": null, "role": "LIVREUR", "actif": 1, "livreur": 3},
+  ],
   "composition": [
     {"article": 1, "ingredient": 6, "qte": 1.0},
     {"article": 1, "ingredient": 7, "qte": 80.0},
